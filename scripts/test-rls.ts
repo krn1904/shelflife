@@ -1062,6 +1062,102 @@ async function main() {
     await admin.from('site_messages').delete().in('site_id', [brunswick.id, coburg.id]);
   }
 
+  console.log('\nstaff moved to another site see its notes only from the move:');
+  {
+    const { data: metroSites } = await admin.from('sites').select('id, name').eq('org_id', metro.id);
+    const brunswick = metroSites!.find((x) => x.name === 'Brunswick')!;
+    const coburg = metroSites!.find((x) => x.name === 'Coburg')!;
+    await admin.from('site_messages').delete().in('site_id', [brunswick.id, coburg.id]);
+
+    const manager = await signIn('manager@metro-petroleum.test');
+    const { data: { user: managerUser } } = await manager.auth.getUser();
+    const { data: { user: staffUser } } = await staff.auth.getUser();
+
+    // Someone who has worked at Coburg for a month, moved to Brunswick during the run.
+    const movedEmail = 'rls-moved-staff@shelflife.test';
+    const leftover = (await admin.auth.admin.listUsers({ perPage: 1000 })).data.users.find((u) => u.email === movedEmail);
+    if (leftover) await admin.auth.admin.deleteUser(leftover.id);
+    const { data: created, error: createError } = await admin.auth.admin.createUser({
+      email: movedEmail, password: PASSWORD, email_confirm: true,
+    });
+    if (createError) throw new Error(`could not create ${movedEmail}: ${createError.message}`);
+    const movedId = created.user.id;
+    const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { data: membership } = await admin.from('memberships')
+      .insert({ user_id: movedId, org_id: metro.id, site_id: coburg.id, role: 'staff', created_at: monthAgo })
+      .select('id, site_joined_at').single();
+    check('a new membership joins its site when it was created',
+      membership !== null && Date.parse(membership.site_joined_at) === Date.parse(monthAgo),
+      `got ${membership?.site_joined_at}`);
+
+    // A Brunswick note from before the move, then the move, then a note after it.
+    const { data: before } = await manager.from('site_messages')
+      .insert({ org_id: metro.id, site_id: brunswick.id, body: 'RLS check: before the move', sent_by: managerUser!.id })
+      .select('id').single();
+    const { error: moveError } = await owner.from('memberships')
+      .update({ site_id: brunswick.id }).eq('id', membership!.id);
+    const { data: afterMove } = await admin.from('memberships').select('site_joined_at, created_at')
+      .eq('id', membership!.id).single();
+    check('moving someone resets the day they joined the site, not the day they joined the organisation',
+      moveError === null && Date.parse(afterMove!.site_joined_at) > Date.parse(afterMove!.created_at),
+      moveError?.message ?? JSON.stringify(afterMove));
+    const { data: after } = await manager.from('site_messages')
+      .insert({ org_id: metro.id, site_id: brunswick.id, body: 'RLS check: after the move', sent_by: managerUser!.id })
+      .select('id').single();
+
+    const moved = await signIn(movedEmail);
+    const visible = async (db: Db) =>
+      new Set(((await db.from('site_messages').select('id').in('id', [before!.id, after!.id])).data ?? []).map((m) => m.id));
+
+    const movedSees = await visible(moved);
+    check('the moved staff member cannot read a note sent before they arrived, even straight from the API',
+      !movedSees.has(before!.id), 'saw the old note');
+    check('but reads one sent after', movedSees.has(after!.id), 'missed the new note');
+
+    const staffSees = await visible(staff);
+    check('staff who were there all along still read both', staffSees.size === 2, `saw ${staffSees.size}`);
+    const managerSees = await visible(manager);
+    check('the manager still reads both', managerSees.size === 2, `saw ${managerSees.size}`);
+
+    const { error: ackOld } = await moved.from('site_message_reads')
+      .insert({ message_id: before!.id, user_id: movedId });
+    check('they cannot mark the old note read', ackOld !== null, ackOld ? '' : 'insert unexpectedly succeeded');
+
+    const onBefore = { message_id: before!.id, org_id: metro.id, site_id: brunswick.id };
+    const { error: replyOld } = await moved.from('site_message_replies')
+      .insert({ ...onBefore, staff_id: movedId, author_id: movedId, body: 'RLS check' });
+    check('nor reply under it by its id', replyOld !== null, replyOld ? '' : 'insert unexpectedly succeeded');
+
+    const { error: openOld } = await moved.from('site_message_thread_reads')
+      .insert({ message_id: before!.id, staff_id: movedId, reader_id: movedId });
+    check('nor mark its thread opened', openOld !== null, openOld ? '' : 'insert unexpectedly succeeded');
+
+    // The manager can still answer under the old note, but the moved staff member can't see that thread.
+    await manager.from('site_message_replies')
+      .insert({ ...onBefore, staff_id: movedId, author_id: managerUser!.id, body: 'RLS check: manager in an old thread' });
+    const { data: oldThread } = await moved.from('site_message_replies').select('id').eq('message_id', before!.id);
+    check('nor read a thread under it', (oldThread?.length ?? 0) === 0, `saw ${oldThread?.length}`);
+
+    const { error: replyNew } = await moved.from('site_message_replies')
+      .insert({ message_id: after!.id, org_id: metro.id, site_id: brunswick.id, staff_id: movedId, author_id: movedId, body: 'New here' });
+    check('they can reply under a note sent after they arrived', replyNew === null, replyNew?.message ?? '');
+
+    const { error: replyStaff } = await staff.from('site_message_replies')
+      .insert({ ...onBefore, staff_id: staffUser!.id, author_id: staffUser!.id, body: 'RLS check' });
+    check('staff who were there all along can still reply under the old note', replyStaff === null, replyStaff?.message ?? '');
+
+    // Edits that don't move them keep the date, including one that tries to set it.
+    const joinedAt = afterMove!.site_joined_at;
+    await owner.from('memberships').update({ role: 'staff' }).eq('id', membership!.id);
+    await owner.from('memberships').update({ site_joined_at: monthAgo }).eq('id', membership!.id);
+    const { data: kept } = await admin.from('memberships').select('site_joined_at').eq('id', membership!.id).single();
+    check('an edit that doesn\'t change the site keeps the date, and the date can\'t be set by hand',
+      kept !== null && Date.parse(kept.site_joined_at) === Date.parse(joinedAt), `got ${kept?.site_joined_at}, expected ${joinedAt}`);
+
+    await admin.auth.admin.deleteUser(movedId);
+    await admin.from('site_messages').delete().in('site_id', [brunswick.id, coburg.id]);
+  }
+
   console.log('\nowners and managers manage their own people:');
   {
     const { data: metroSites } = await admin.from('sites').select('id, name').eq('org_id', metro.id);
