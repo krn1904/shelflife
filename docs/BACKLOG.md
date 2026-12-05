@@ -16,13 +16,12 @@ the manager or owner answers in that thread, and other staff never see it. Openi
 marks the thread seen up to the newest reply on screen, so the next visit is what is new.
 Nothing is pushed.
 
-Not done:
-
-- **Staff moved to another site.** "Joined" is `memberships.created_at`, and moving someone
-  (`update_organisation_member`) changes the row's `site_id` in place, so the date stays when
-  they first joined the organisation. A moved staff member therefore sees the new site's
-  messages back to that date (at most the last 50). Fixing it needs a `site_joined_at` column
-  set whenever `site_id` changes.
+**Built (2026-12-05): staff moved to another site.** `memberships.site_joined_at` records when a
+membership joined its current site. A trigger stamps it on insert and resets it to now() whenever
+`site_id` changes, by any path. `site_messages_select` applies the cutoff for staff in RLS, so
+the API can't read past it either, and replies can't be read or written under a hidden note.
+Managers and owners keep the full history. Moves made before this change can't be recovered,
+so those people keep their organisation join date. A move A→B→A starts over at A.
 
 ---
 

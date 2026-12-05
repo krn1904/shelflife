@@ -335,6 +335,7 @@ export type Database = {
           org_id: string
           role: Database["public"]["Enums"]["app_role"]
           site_id: string | null
+          site_joined_at: string
           updated_at: string
           user_id: string
         }
@@ -344,6 +345,7 @@ export type Database = {
           org_id: string
           role: Database["public"]["Enums"]["app_role"]
           site_id?: string | null
+          site_joined_at?: string
           updated_at?: string
           user_id: string
         }
@@ -353,6 +355,7 @@ export type Database = {
           org_id?: string
           role?: Database["public"]["Enums"]["app_role"]
           site_id?: string | null
+          site_joined_at?: string
           updated_at?: string
           user_id?: string
         }
@@ -1286,6 +1289,7 @@ export type Database = {
         Returns: string
       }
       shares_org_with: { Args: { other_user: string }; Returns: boolean }
+      staff_joined_site_at: { Args: { p_site_id: string }; Returns: string }
       write_audit: {
         Args: {
           p_action: string

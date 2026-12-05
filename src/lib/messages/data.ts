@@ -160,18 +160,20 @@ const staffMessagesAt = cache(async (userId: string, siteId: string, orgId: stri
   };
 
   // When they joined this site: their membership pinned to it, or (rarely) to every site.
+  // site_joined_at moves when someone is moved to another site; created_at doesn't. RLS
+  // applies the same cutoff, so this filter only keeps the query small.
   const { data: membership } = await supabase
     .from('memberships')
-    .select('created_at')
+    .select('site_joined_at')
     .eq('user_id', userId)
     .eq('org_id', orgId)
     .or(`site_id.eq.${siteId},site_id.is.null`)
-    .order('created_at', { ascending: true })
+    .order('site_joined_at', { ascending: true })
     .limit(1)
     .maybeSingle();
   if (!membership) return nothing;
 
-  const messages = await recentMessages(siteId, membership.created_at);
+  const messages = await recentMessages(siteId, membership.site_joined_at);
   if (messages.length === 0) return nothing;
 
   const messageIds = messages.map((m) => m.id);
@@ -253,7 +255,7 @@ export async function loadSentMessages(site: SessionSite, readerId: string): Pro
     // The site's staff: pinned to it, or (rarely) to every site in the organisation.
     supabase
       .from('memberships')
-      .select('user_id, created_at')
+      .select('user_id, site_joined_at')
       .eq('org_id', site.orgId)
       .eq('role', 'staff')
       .or(`site_id.eq.${site.id},site_id.is.null`),
@@ -262,10 +264,12 @@ export async function loadSentMessages(site: SessionSite, readerId: string): Pro
   if (messages.length === 0) return [];
 
   // Earliest membership per person, in case they hold both a site and an organisation-wide one.
+  // The day they joined this site, not the organisation, so someone moved here isn't counted
+  // as due to read notes sent before they arrived.
   const joined = new Map<string, string>();
   for (const m of staffRows ?? []) {
     const seen = joined.get(m.user_id);
-    if (!seen || m.created_at < seen) joined.set(m.user_id, m.created_at);
+    if (!seen || m.site_joined_at < seen) joined.set(m.user_id, m.site_joined_at);
   }
   const [names, { data: reads }] = await Promise.all([
     namesFor(supabase, [...joined.keys()]),
