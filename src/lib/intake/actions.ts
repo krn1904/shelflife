@@ -333,8 +333,8 @@ export async function searchProductsForIntake(deliveryId: string, term: string) 
 /**
  * Saves the ticked lines and closes the docket in one go.
  *
- * Lines and batches are replaced wholesale rather than diffed: a delivery has a handful
- * of lines, a full rewrite is milliseconds, and it is always correct. Batches are only
+ * Lines are replaced wholesale rather than diffed: a delivery has a handful of lines, a
+ * full rewrite is milliseconds, and it is always correct. Batches are only
  * created for `batch`-tracked products — that is the whole point of the tracking modes,
  * and creating them for rotation stock would bury the real expiries in noise.
  */
@@ -406,46 +406,25 @@ export async function closeDelivery(_prev: IntakeState, formData: FormData): Pro
 
   const plan = planDelivery(received, trackingMode);
 
-  await supabase.from('delivery_lines').delete().eq('delivery_id', delivery.id);
-  const { data: lines, error: lineError } = await supabase
-    .from('delivery_lines')
-    .insert(plan.lines.map((line) => ({
-      org_id: delivery.org_id,
-      delivery_id: delivery.id,
+  // One transaction: a failed close leaves nothing behind, so trying again never doubles the stock.
+  const { error: closeError } = await supabase.rpc('close_delivery', {
+    p_delivery_id: delivery.id,
+    p_docket_number: docketNumber,
+    p_lines: plan.lines.map((line) => ({
       product_id: line.productId,
       qty_docketed: line.qtyDocketed,
       qty_received: line.qtyReceived,
       unit_cost: line.unitCost,
-    })))
-    .select('id, product_id');
-
-  if (lineError) return { status: 'error', message: `Could not save the lines (${lineError.code ?? 'unknown'}).` };
-
-  const lineByProduct = new Map((lines ?? []).map((l) => [l.product_id, l.id]));
-  const batches = plan.batches.map((b) => ({
-    org_id: delivery.org_id,
-    site_id: delivery.site_id,
-    product_id: b.productId,
-    delivery_line_id: lineByProduct.get(b.productId) ?? null,
-    expiry_date: b.expiry,
-    // A date someone ticked is evidence; one left as proposed is a guess we should
-    // still be able to tell apart later when a write-off needs explaining.
-    expiry_source: b.confirmed ? ('confirmed' as const) : ('predicted' as const),
-    qty_received: b.qty,
-    qty_remaining: b.qty,
-  }));
-
-  if (batches.length > 0) {
-    const { error: batchError } = await supabase.from('stock_batches').insert(batches);
-    if (batchError) {
-      return { status: 'error', message: `Could not create the stock batches (${batchError.code ?? 'unknown'}).` };
-    }
-  }
-
-  const { error: closeError } = await supabase
-    .from('deliveries')
-    .update({ status: 'closed', docket_number: docketNumber, closed_at: new Date().toISOString() })
-    .eq('id', delivery.id);
+    })),
+    p_batches: plan.batches.map((b) => ({
+      product_id: b.productId,
+      expiry_date: b.expiry,
+      // A date someone ticked is evidence; one left as proposed is a guess we should
+      // still be able to tell apart later when a write-off needs explaining.
+      expiry_source: b.confirmed ? 'confirmed' : 'predicted',
+      qty: b.qty,
+    })),
+  });
 
   if (closeError) return { status: 'error', message: `Could not close the delivery (${closeError.code ?? 'unknown'}).` };
 
