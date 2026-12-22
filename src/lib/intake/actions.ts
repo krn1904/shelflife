@@ -342,7 +342,7 @@ export async function searchProductsForIntake(deliveryId: string, term: string) 
  *
  * Lines and batches are replaced wholesale rather than diffed: a delivery has a handful
  * of lines, a full rewrite is milliseconds, and it is always correct. Batches are only
- * created for products this site tracks by `batch` — that is the whole point of the tracking modes,
+ * created for `batch`-tracked products — that is the whole point of the tracking modes,
  * and creating them for rotation stock would bury the real expiries in noise.
  */
 export async function closeDelivery(_prev: IntakeState, formData: FormData): Promise<IntakeState> {
