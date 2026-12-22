@@ -254,6 +254,20 @@ keeps the login, so their past work stays attributed and they can be added back.
 an owner or platform admin this way, nobody removes themselves, and a login that already
 belongs to another organisation can't be added; those stay with the platform admin.
 
+### Passwords
+
+Anyone signed in can change their own password under **Shift → Settings**; it asks for the current
+one first. The shared demo logins can't. **Forgot your password?** on the sign-in page emails a
+reset link, which needs three things set once per project in the Supabase dashboard, under
+Authentication:
+
+1. **Custom SMTP.** Supabase's built-in sender only delivers to your own Supabase team.
+2. **Site URL** set to the app's address.
+3. The **Reset password** email template's link changed to
+   `{{ .SiteURL }}/login/reset?token_hash={{ .TokenHash }}`.
+
+Until then no email arrives, and a platform admin can still reset someone's password.
+
 ## Deploying
 
 Vercel for the app, Supabase for everything else, both on free tiers.
