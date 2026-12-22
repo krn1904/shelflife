@@ -431,6 +431,30 @@ async function main() {
     const { error: byOther } = await fix(other, 12, 10, []);
     check('another organisation cannot correct it', byOther !== null, 'correction unexpectedly succeeded');
 
+    // Nor around that function, straight at the tables.
+    const { data: reopened } = await staff.from('deliveries')
+      .update({ status: 'draft' }).eq('id', delivery!.id).select('id');
+    check('staff cannot reopen or edit a closed delivery', (reopened?.length ?? 0) === 0, `updated ${reopened?.length}`);
+    const { data: recounted } = await staff.from('delivery_lines')
+      .update({ qty_received: 1 }).eq('id', milkLine.id).select('id');
+    check('nor change its lines', (recounted?.length ?? 0) === 0, `updated ${recounted?.length}`);
+    const { data: lineRemoved } = await staff.from('delivery_lines').delete().eq('id', milkLine.id).select('id');
+    check('nor delete them', (lineRemoved?.length ?? 0) === 0, `deleted ${lineRemoved?.length}`);
+
+    const { data: open } = await staff.from('deliveries')
+      .insert({ org_id: metro.id, site_id: brunswick.id, supplier_id: supplier!.id }).select('id').single();
+    const lineOn = (deliveryId: string) =>
+      ({ org_id: metro.id, delivery_id: deliveryId, product_id: milk.id, qty_docketed: 1, qty_received: 1 });
+    const { error: openLine } = await staff.from('delivery_lines').insert(lineOn(open!.id));
+    const { data: closed } = await staff.from('deliveries')
+      .update({ status: 'closed', closed_at: closedAt }).eq('id', open!.id).select('id');
+    check('staff still fill in and close an open delivery', openLine === null && closed?.length === 1,
+      openLine?.message ?? `closed ${closed?.length}`);
+    await admin.from('delivery_lines').delete().eq('delivery_id', open!.id);
+    const { error: lateLine } = await staff.from('delivery_lines').insert(lineOn(open!.id));
+    check('but cannot add a line once it is closed', lateLine?.code === '42501', lateLine?.message ?? 'no error');
+    await admin.from('deliveries').delete().eq('id', open!.id);
+
     const { error: corrected } = await fix(brunswickManager, 12, 10, [{ id: milkBatch.id, expiry_date: '2026-09-12', qty: 10 }]);
     check('the site\'s manager corrects the count and the date', corrected === null, corrected?.message ?? '');
     const { data: lineAfter } = await admin.from('delivery_lines')
