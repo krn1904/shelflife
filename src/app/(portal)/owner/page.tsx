@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { subMonths } from 'date-fns';
 import { requireRole } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
+import { fetchAllPages } from '@/lib/pagination';
 import { todayIn } from '@/lib/intake/expiry';
 import { siteLeague, wasteByMonth, type WasteRow } from '@/lib/analytics/aggregate';
 import { formatAud } from '@/lib/charts/tokens';
@@ -21,18 +22,22 @@ export default async function OwnerPage() {
 
   // RLS scopes every one of these to the sites this owner can see, so there is no
   // explicit site filter — an owner with a null site_id gets their whole org.
-  const [{ data: events }, { data: sites }, { count: activeBatches }, { count: openActions }] =
+  const [events, { data: sites }, { count: activeBatches }, { count: openActions }] =
     await Promise.all([
-      supabase
-        .from('waste_events')
-        .select('wasted_at, reason, qty, value_aud, site_id')
-        .gte('wasted_at', since),
+      // Paged: PostgREST returns at most 1,000 rows, which would quietly shrink the totals.
+      fetchAllPages((from, to) =>
+        supabase
+          .from('waste_events')
+          .select('wasted_at, reason, qty, value_aud, site_id')
+          .gte('wasted_at', since)
+          .order('id')
+          .range(from, to)),
       supabase.from('sites').select('id, name').order('name'),
       supabase.from('stock_batches').select('*', { count: 'exact', head: true }).eq('status', 'active').gt('qty_remaining', 0),
       supabase.from('expiry_actions').select('*', { count: 'exact', head: true }).eq('state', 'open'),
     ]);
 
-  const rows: WasteRow[] = (events ?? []).map((e) => ({
+  const rows: WasteRow[] = events.map((e) => ({
     wastedAt: e.wasted_at,
     reason: e.reason,
     qty: e.qty,

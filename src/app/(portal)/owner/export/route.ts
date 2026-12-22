@@ -1,5 +1,6 @@
 import { requireRole } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
+import { fetchAllPages } from '@/lib/pagination';
 import { WASTE_REASON_LABEL } from '@/lib/expiry/waste-reasons';
 
 const COLUMNS = ['Date', 'Site', 'Product', 'Brand', 'Size', 'Reason', 'Quantity', 'Value AUD', 'Note'];
@@ -22,18 +23,22 @@ export async function GET() {
   const supabase = await createClient();
 
   // RLS scopes this to the owner's own sites; no explicit filter is needed or wanted.
-  const { data: events, error } = await supabase
-    .from('waste_events')
-    .select('wasted_at, qty, reason, value_aud, note, sites(name), products(name, brand, size)')
-    .order('wasted_at', { ascending: false })
-    .limit(10000);
+  // Paged: PostgREST returns at most 1,000 rows, whatever limit is asked for.
+  const events = await fetchAllPages((from, to) =>
+    supabase
+      .from('waste_events')
+      .select('wasted_at, qty, reason, value_aud, note, sites(name), products(name, brand, size)')
+      .order('wasted_at', { ascending: false })
+      .order('id')
+      .range(from, to),
+  ).catch((error: Error) => error);
 
-  if (error) {
-    return new Response(`Could not build the export (${error.code ?? 'unknown'}).`, { status: 500 });
+  if (events instanceof Error) {
+    return new Response(`Could not build the export (${events.message}).`, { status: 500 });
   }
 
   const lines = [COLUMNS.map(csvCell).join(',')];
-  for (const e of events ?? []) {
+  for (const e of events) {
     lines.push([
       new Date(e.wasted_at).toISOString().slice(0, 10),
       e.sites?.name ?? '',
