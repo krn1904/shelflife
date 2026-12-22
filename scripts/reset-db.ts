@@ -38,6 +38,9 @@ const SERVICE_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SECRET_KEY;
 if (!URL_) throw new Error('NEXT_PUBLIC_SUPABASE_URL is not set in .env.local');
 if (!SERVICE_KEY) throw new Error('Set SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY) in .env.local');
+// Platform admins reach every organisation, so their password is never in the repository.
+const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD;
+if (!ADMIN_PASSWORD) throw new Error('Set SEED_ADMIN_PASSWORD in .env.local: the password for the two platform admin logins');
 
 const admin = createClient<Database>(
   URL_,
@@ -138,7 +141,7 @@ async function createUsers(): Promise<Map<string, string>> {
   for (const u of world.users) {
     const { data, error } = await admin.auth.admin.createUser({
       email: u.email,
-      password: u.password,
+      password: u.password ?? ADMIN_PASSWORD,
       email_confirm: true,
       user_metadata: { full_name: u.fullName },
     });
@@ -208,7 +211,7 @@ function report() {
     `${sum((o) => o.deliveryLines)} docket lines, ${world.jobRuns.length} job runs, ${sum((o) => o.audit)} audit entries, ` +
     `${sum((o) => o.messages)} site messages with ${sum((o) => o.replies)} replies`);
   console.log('\nlogins');
-  for (const u of world.users) console.log(`  ${u.email.padEnd(36)} ${u.password}`);
+  for (const u of world.users) console.log(`  ${u.email.padEnd(36)} ${u.password ?? '(SEED_ADMIN_PASSWORD)'}`);
 }
 
 async function main() {

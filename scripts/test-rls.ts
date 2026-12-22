@@ -21,16 +21,19 @@ const SERVICE_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SECRET_KEY;
 const ANON_KEY =
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const ADMIN_PASSWORD_ = process.env.SEED_ADMIN_PASSWORD;
 
 if (!URL_) throw new Error('NEXT_PUBLIC_SUPABASE_URL is not set in .env.local');
 if (!SERVICE_KEY) throw new Error('Set SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY) in .env.local');
 if (!ANON_KEY) throw new Error('Set NEXT_PUBLIC_SUPABASE_ANON_KEY (or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) in .env.local');
+if (!ADMIN_PASSWORD_) throw new Error('Set SEED_ADMIN_PASSWORD in .env.local, the same value the seed used');
 
 // Re-bound after the guards: TypeScript drops control-flow narrowing on module-level
 // bindings once they are read inside a function body.
 const URL = URL_;
 const ANON = ANON_KEY;
 const SERVICE = SERVICE_KEY;
+const ADMIN_PASSWORD = ADMIN_PASSWORD_;
 const PASSWORD = 'shelflife-dev-password';
 // Org A and org B of the seed world (scripts/seed-world.ts).
 const ORG_A_SLUG = 'metro-petroleum';
@@ -46,9 +49,9 @@ function check(name: string, ok: boolean, detail = '') {
   else { failures.push(`${name}${detail ? ` — ${detail}` : ''}`); console.log(`  FAIL ${name} ${detail}`); }
 }
 
-async function signIn(email: string): Promise<Db> {
+async function signIn(email: string, password = PASSWORD): Promise<Db> {
   const db = createClient<Database>(URL, ANON);
-  const { error } = await db.auth.signInWithPassword({ email, password: PASSWORD });
+  const { error } = await db.auth.signInWithPassword({ email, password });
   if (error) throw new Error(`sign in failed for ${email}: ${error.message}`);
   return db;
 }
@@ -161,6 +164,17 @@ async function main() {
       (ownerMembershipDelete?.length ?? 0) === 1,
       `deleted ${ownerMembershipDelete?.length} memberships`);
     await admin.from('sites').delete().eq('id', createdSite!.id);
+
+    // Platform admin reaches every organisation, so an owner must never be able to grant it.
+    const { data: { user: ownerUser } } = await owner.auth.getUser();
+    const { error: grantByUpdate } = await owner.from('memberships')
+      .update({ role: 'platform_admin' }).eq('user_id', ownerUser!.id).select('id');
+    check('owner cannot raise a membership to platform admin', grantByUpdate?.code === '42501',
+      grantByUpdate?.message ?? 'no error');
+    const { error: grantByInsert } = await owner.from('memberships')
+      .insert({ user_id: staffUser!.id, org_id: metro.id, site_id: null, role: 'platform_admin' });
+    check('owner cannot add a platform admin membership', grantByInsert?.code === '42501',
+      grantByInsert?.message ?? 'no error');
   }
 
   console.log('\nunited owner (the other tenant):');
@@ -1173,7 +1187,7 @@ async function main() {
 
   console.log('\norganisation lifecycle:');
   {
-    const platform = await signIn('admin@shelflife.test');
+    const platform = await signIn('admin@shelflife.test', ADMIN_PASSWORD);
     const { data: { user: otherUser } } = await other.auth.getUser();
     const { data: { user: platformUser } } = await platform.auth.getUser();
     const { data: visible } = await platform.from('orgs').select('id, status');

@@ -171,7 +171,8 @@ export type CatalogueProduct = {
 // ---------------------------------------------------------------------------------------
 // People and organisations
 
-export type SeedUser = { key: string; email: string; fullName: string; password: string };
+/** A null password is a platform admin: reset-db takes theirs from SEED_ADMIN_PASSWORD. */
+export type SeedUser = { key: string; email: string; fullName: string; password: string | null };
 
 type MemberConfig = { user: string; role: AppRole; site: string | null };
 type SiteConfig = { key: string; name: string; address: string };
@@ -316,12 +317,13 @@ const ORGS: OrgConfig[] = [
 
 const USERS: SeedUser[] = [
   ...DEMO_LOGINS.map((l) => ({
-    key: demoKey(l.role), email: l.email, fullName: l.fullName, password: DEMO_PASSWORD,
+    key: demoKey(l.role), email: l.email, fullName: l.fullName,
+    password: l.role === 'platform_admin' ? null : DEMO_PASSWORD,
   })),
   { key: 'demo-coburg-manager', email: 'coburg.manager@demo.shelflife.app', fullName: 'Alex (demo Coburg manager)', password: DEMO_PASSWORD },
   { key: 'demo-coburg-staff', email: 'coburg.staff@demo.shelflife.app', fullName: 'Casey (demo Coburg staff)', password: DEMO_PASSWORD },
   { key: 'demo-preston-staff', email: 'preston.staff@demo.shelflife.app', fullName: 'Jordan (demo Preston staff)', password: DEMO_PASSWORD },
-  { key: 'platform-admin', email: 'admin@shelflife.test', fullName: 'Platform Admin', password: SEED_PASSWORD },
+  { key: 'platform-admin', email: 'admin@shelflife.test', fullName: 'Platform Admin', password: null },
   { key: 'metro-owner', email: 'owner@metro-petroleum.test', fullName: 'Dana Owner', password: SEED_PASSWORD },
   { key: 'metro-manager', email: 'manager@metro-petroleum.test', fullName: 'Sam Manager', password: SEED_PASSWORD },
   { key: 'metro-staff', email: 'staff@metro-petroleum.test', fullName: 'Riley Staff', password: SEED_PASSWORD },
