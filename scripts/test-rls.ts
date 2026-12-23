@@ -53,6 +53,16 @@ async function signIn(email: string): Promise<Db> {
   return db;
 }
 
+/** A fresh login with no membership, replacing any left by a run that stopped early. */
+async function newLogin(admin: Db, email: string): Promise<string> {
+  const { data: { users } } = await admin.auth.admin.listUsers({ perPage: 1000 });
+  const leftover = users.find((u) => u.email === email);
+  if (leftover) await admin.auth.admin.deleteUser(leftover.id);
+  const { data, error } = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true });
+  if (error) throw new Error(`could not create ${email}: ${error.message}`);
+  return data.user.id;
+}
+
 async function main() {
   const admin = createClient<Database>(URL, SERVICE, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -129,10 +139,11 @@ async function main() {
     const { data: { user: staffUser } } = await staff.auth.getUser();
     const staffSiteId = (await staff.from('sites').select('id').single()).data?.id;
     const extraSite = (await owner.from('sites').select('id').neq('id', staffSiteId!)).data?.[0];
+    const memberId = await newLogin(admin, 'rls-one-site@shelflife.test');
     const { data: ownerMembership, error: ownerMembershipError } = await owner
       .from('memberships')
       .insert({
-        user_id: staffUser!.id,
+        user_id: memberId,
         org_id: metro.id,
         site_id: extraSite!.id,
         role: 'staff',
@@ -142,6 +153,20 @@ async function main() {
     check('owner can add a membership in their organisation',
       ownerMembershipError === null && Boolean(ownerMembership?.id),
       ownerMembershipError?.message ?? '');
+
+    const { error: secondSite } = await owner
+      .from('memberships')
+      .insert({ user_id: staffUser!.id, org_id: metro.id, site_id: extraSite!.id, role: 'manager' });
+    check('nobody can be given a second site in the same organisation',
+      secondSite?.code === '23505', secondSite ? `got ${secondSite.code}` : 'insert unexpectedly succeeded');
+
+    const { data: movedMember } = await owner
+      .from('memberships')
+      .update({ site_id: staffSiteId! })
+      .eq('id', ownerMembership!.id)
+      .select('site_id');
+    check('moving someone changes their site instead',
+      movedMember?.length === 1 && movedMember[0].site_id === staffSiteId, `got ${JSON.stringify(movedMember)}`);
 
     const { data: ownerMembershipUpdate } = await owner
       .from('memberships')
@@ -160,6 +185,7 @@ async function main() {
     check('owner can remove a membership in their organisation',
       (ownerMembershipDelete?.length ?? 0) === 1,
       `deleted ${ownerMembershipDelete?.length} memberships`);
+    await admin.auth.admin.deleteUser(memberId);
     await admin.from('sites').delete().eq('id', createdSite!.id);
   }
 
@@ -1580,14 +1606,16 @@ async function main() {
     check('platform admin can create a site through the audited RPC',
       rpcSiteError === null && Boolean(rpcSite), rpcSiteError?.message ?? '');
 
+    const rpcMemberEmail = 'rls-rpc-member@shelflife.test';
+    const rpcMemberId = await newLogin(admin, rpcMemberEmail);
     const { data: rpcMembership, error: rpcMembershipError } = await platform.rpc(
       'add_organisation_member',
       {
         p_org_id: united.id,
-        p_user_id: otherUser!.id,
+        p_user_id: rpcMemberId,
         p_site_id: rpcSite!,
         p_role: 'manager',
-        p_email: 'owner@united-petroleum.test',
+        p_email: rpcMemberEmail,
       },
     );
     check('platform admin can add a member through the audited RPC',
@@ -1607,7 +1635,6 @@ async function main() {
       orgWideMembershipError === null && Boolean(orgWideMembership),
       orgWideMembershipError?.message ?? '');
 
-    // NULL site_ids must collide: unique nulls not distinct (user_id, org_id, site_id).
     const { error: duplicateOrgWideError } = await platform.rpc('add_organisation_member', {
       p_org_id: united.id,
       p_user_id: platformUser!.id,
@@ -1650,6 +1677,7 @@ async function main() {
     });
     check('platform admin can remove a member through the audited RPC',
       rpcMemberRemoval === null, rpcMemberRemoval?.message ?? '');
+    await admin.auth.admin.deleteUser(rpcMemberId);
 
     const { error: rpcSiteRemoval } = await platform.rpc('remove_empty_site', {
       p_site_id: rpcSite!,
