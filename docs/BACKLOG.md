@@ -19,9 +19,12 @@ Nothing is pushed.
 **Built (2026-12-05): staff moved to another site.** `memberships.site_joined_at` records when a
 membership joined its current site. A trigger stamps it on insert and resets it to now() whenever
 `site_id` changes, by any path. `site_messages_select` applies the cutoff for staff in RLS, so
-the API can't read past it either, and replies can't be read or written under a hidden note.
-Managers and owners keep the full history. Moves made before this change can't be recovered,
-so those people keep their organisation join date. A move A→B→A starts over at A.
+the API can't read past it either, and replies can't be read or written under a hidden note, by
+the manager either. Managers and owners keep the full history. People moved before this change
+keep their organisation join date. A move A→B→A starts over at A, unless its history is shared.
+
+**Built (2026-12-23): Transfer on the People page.** Owners and managers move their own people to
+another site in the organisation, and choose whether someone going back sees its earlier messages.
 
 ---
 

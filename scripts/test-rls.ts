@@ -1106,8 +1106,12 @@ async function main() {
       .select('id').single();
 
     const moved = await signIn(movedEmail);
-    const visible = async (db: Db) =>
-      new Set(((await db.from('site_messages').select('id').in('id', [before!.id, after!.id])).data ?? []).map((m) => m.id));
+    // A failed query must not look like a hidden note, so it stops the run.
+    const visible = async (db: Db) => {
+      const { data, error } = await db.from('site_messages').select('id').in('id', [before!.id, after!.id]);
+      if (error) throw new Error(`could not read the notes: ${error.message}`);
+      return new Set(data.map((m) => m.id));
+    };
 
     const movedSees = await visible(moved);
     check('the moved staff member cannot read a note sent before they arrived, even straight from the API',
@@ -1121,22 +1125,29 @@ async function main() {
 
     const { error: ackOld } = await moved.from('site_message_reads')
       .insert({ message_id: before!.id, user_id: movedId });
-    check('they cannot mark the old note read', ackOld !== null, ackOld ? '' : 'insert unexpectedly succeeded');
+    check('they cannot mark the old note read', ackOld?.code === '42501', ackOld?.message ?? 'insert unexpectedly succeeded');
 
     const onBefore = { message_id: before!.id, org_id: metro.id, site_id: brunswick.id };
     const { error: replyOld } = await moved.from('site_message_replies')
       .insert({ ...onBefore, staff_id: movedId, author_id: movedId, body: 'RLS check' });
-    check('nor reply under it by its id', replyOld !== null, replyOld ? '' : 'insert unexpectedly succeeded');
+    check('nor reply under it by its id', replyOld?.code === '42501', replyOld?.message ?? 'insert unexpectedly succeeded');
 
     const { error: openOld } = await moved.from('site_message_thread_reads')
       .insert({ message_id: before!.id, staff_id: movedId, reader_id: movedId });
-    check('nor mark its thread opened', openOld !== null, openOld ? '' : 'insert unexpectedly succeeded');
+    check('nor mark its thread opened', openOld?.code === '42501', openOld?.message ?? 'insert unexpectedly succeeded');
 
-    // The manager can still answer under the old note, but the moved staff member can't see that thread.
-    await manager.from('site_message_replies')
-      .insert({ ...onBefore, staff_id: movedId, author_id: managerUser!.id, body: 'RLS check: manager in an old thread' });
-    const { data: oldThread } = await moved.from('site_message_replies').select('id').eq('message_id', before!.id);
-    check('nor read a thread under it', (oldThread?.length ?? 0) === 0, `saw ${oldThread?.length}`);
+    const { error: closedReply } = await manager.from('site_message_replies')
+      .insert({ ...onBefore, staff_id: movedId, author_id: managerUser!.id, body: 'RLS check' });
+    check('nor can the manager reply where they would never see it', closedReply?.code === '42501',
+      closedReply?.message ?? 'insert unexpectedly succeeded');
+
+    // Put a reply there with the service key, so there is a thread to hide.
+    const { error: planted } = await admin.from('site_message_replies')
+      .insert({ ...onBefore, staff_id: movedId, author_id: managerUser!.id, body: 'RLS check: an old thread' });
+    if (planted) throw new Error(`could not write the old thread: ${planted.message}`);
+    const { data: oldThread, error: oldThreadError } = await moved.from('site_message_replies').select('id').eq('message_id', before!.id);
+    check('and they cannot read a thread under it', oldThreadError === null && oldThread.length === 0,
+      oldThreadError?.message ?? `saw ${oldThread?.length}`);
 
     const { error: replyNew } = await moved.from('site_message_replies')
       .insert({ message_id: after!.id, org_id: metro.id, site_id: brunswick.id, staff_id: movedId, author_id: movedId, body: 'New here' });
@@ -1148,13 +1159,111 @@ async function main() {
 
     // Edits that don't move them keep the date, including one that tries to set it.
     const joinedAt = afterMove!.site_joined_at;
-    await owner.from('memberships').update({ role: 'staff' }).eq('id', membership!.id);
-    await owner.from('memberships').update({ site_joined_at: monthAgo }).eq('id', membership!.id);
+    const { data: sameRole } = await owner.from('memberships').update({ role: 'staff' }).eq('id', membership!.id).select('id');
+    const { data: backDated } = await owner.from('memberships').update({ site_joined_at: monthAgo }).eq('id', membership!.id).select('id');
     const { data: kept } = await admin.from('memberships').select('site_joined_at').eq('id', membership!.id).single();
     check('an edit that doesn\'t change the site keeps the date, and the date can\'t be set by hand',
-      kept !== null && Date.parse(kept.site_joined_at) === Date.parse(joinedAt), `got ${kept?.site_joined_at}, expected ${joinedAt}`);
+      sameRole?.length === 1 && backDated?.length === 1 && kept !== null
+        && Date.parse(kept.site_joined_at) === Date.parse(joinedAt), `got ${kept?.site_joined_at}, expected ${joinedAt}`);
 
     await admin.auth.admin.deleteUser(movedId);
+    await admin.from('site_messages').delete().in('site_id', [brunswick.id, coburg.id]);
+  }
+
+  console.log('\nowners and managers transfer their own people:');
+  {
+    const { data: metroSites } = await admin.from('sites').select('id, name').eq('org_id', metro.id);
+    const [brunswick, coburg, preston] = ['Brunswick', 'Coburg', 'Preston'].map((name) => metroSites!.find((x) => x.name === name)!);
+    const { data: unitedSite } = await admin.from('sites').select('id').eq('org_id', united.id).limit(1).single();
+    await admin.from('site_messages').delete().in('site_id', [brunswick.id, coburg.id]);
+
+    const manager = await signIn('manager@metro-petroleum.test');
+    const coburgManager = await signIn('coburg.manager@metro-petroleum.test');
+    const { data: { user: managerUser } } = await manager.auth.getUser();
+
+    const email = 'rls-transfer@shelflife.test';
+    const leftover = (await admin.auth.admin.listUsers({ perPage: 1000 })).data.users.find((u) => u.email === email);
+    if (leftover) await admin.auth.admin.deleteUser(leftover.id);
+    const { data: created, error: createError } = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true });
+    if (createError) throw new Error(`could not create ${email}: ${createError.message}`);
+    const personId = created.user.id;
+    const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { data: membership } = await admin.from('memberships')
+      .insert({ user_id: personId, org_id: metro.id, site_id: brunswick.id, role: 'staff', created_at: monthAgo })
+      .select('id').single();
+    const membershipId = membership!.id;
+    const person = await signIn(email);
+
+    const transfer = (db: Db, siteId: string, shareHistory = false, id = membershipId) =>
+      db.rpc('transfer_site_member', { p_membership_id: id, p_site_id: siteId, p_share_history: shareHistory });
+    const refused = (name: string, error: { code: string; message: string } | null, code: string) =>
+      check(name, error?.code === code, error ? `${error.code} ${error.message}` : 'rpc succeeded');
+    const siteOf = async () =>
+      (await admin.from('memberships').select('site_id, history_shared').eq('id', membershipId).single()).data!;
+
+    // A Brunswick note with this person's own thread, before any move.
+    const { data: note } = await manager.from('site_messages')
+      .insert({ org_id: metro.id, site_id: brunswick.id, body: 'RLS check: transfers', sent_by: managerUser!.id })
+      .select('id').single();
+    const thread = { message_id: note!.id, org_id: metro.id, site_id: brunswick.id, staff_id: personId };
+    const { error: ownReply } = await person.from('site_message_replies').insert({ ...thread, author_id: personId, body: 'Mine' });
+    if (ownReply) throw new Error(`could not write their thread: ${ownReply.message}`);
+    const personSees = async () => {
+      const notes = await person.from('site_messages').select('id').eq('id', note!.id);
+      const replies = await person.from('site_message_replies').select('id').eq('message_id', note!.id);
+      if (notes.error || replies.error) throw new Error('could not read their messages');
+      return `${notes.data.length} notes, ${replies.data.length} replies`;
+    };
+    const managerReply = async () =>
+      (await manager.from('site_message_replies').insert({ ...thread, author_id: managerUser!.id, body: 'RLS check' })).error;
+
+    refused('staff cannot transfer anyone', (await transfer(staff, coburg.id)).error, '42501');
+    refused('nor can they transfer themselves', (await transfer(person, coburg.id)).error, '42501');
+    refused('nor another site\'s manager', (await transfer(coburgManager, coburg.id)).error, '42501');
+    refused('nor another organisation\'s owner', (await transfer(other, unitedSite!.id)).error, '42501');
+    refused('anonymous callers cannot either', (await transfer(createClient<Database>(URL, ANON), coburg.id)).error, '42501');
+    refused('nobody is moved into another organisation', (await transfer(owner, unitedSite!.id)).error, '23514');
+    refused('nor to the site they are at', (await transfer(manager, brunswick.id)).error, '23514');
+    refused('history is not shared with someone new to the site', (await transfer(manager, coburg.id, true)).error, '23514');
+    check('and none of that moved them', (await siteOf()).site_id === brunswick.id);
+
+    const { data: managerRow } = await admin.from('memberships').select('id').eq('user_id', managerUser!.id).single();
+    refused('a manager cannot transfer themselves', (await transfer(manager, coburg.id, false, managerRow!.id)).error, '42501');
+    const { data: coburgRow } = await admin.from('memberships').select('id').eq('site_id', coburg.id).eq('role', 'manager').limit(1).single();
+    refused('nor another manager', (await transfer(manager, preston.id, false, coburgRow!.id)).error, '42501');
+
+    const { error: moved } = await transfer(manager, coburg.id);
+    check('a manager can transfer their own staff to any site', moved === null && (await siteOf()).site_id === coburg.id,
+      moved?.message ?? '');
+    const { data: logged } = await admin.from('audit_log').select('actor_id, site_id, detail')
+      .eq('action', 'member.transferred').eq('subject_id', membershipId).single();
+    check('and it is in the audit log under their name, with both sites',
+      logged?.actor_id === managerUser!.id && logged.site_id === coburg.id
+        && (logged.detail as { from_site_id?: string }).from_site_id === brunswick.id, `got ${JSON.stringify(logged)}`);
+    refused('once moved, they are no longer the old manager\'s to transfer', (await transfer(manager, preston.id)).error, '42501');
+    refused('and their old thread is closed', await managerReply(), '42501');
+
+    const { error: freshStart } = await transfer(owner, brunswick.id, false);
+    check('back without the history: a fresh start', freshStart === null && (await personSees()) === '0 notes, 0 replies',
+      freshStart?.message ?? await personSees());
+    refused('and the old thread stays closed', await managerReply(), '42501');
+
+    const { error: away } = await transfer(owner, coburg.id);
+    const { error: shared } = await transfer(owner, brunswick.id, true);
+    check('back with the history: the old note and their own thread return',
+      away === null && shared === null && (await personSees()) === '1 notes, 1 replies',
+      away?.message ?? shared?.message ?? await personSees());
+    const reopened = await managerReply();
+    check('and the thread is open again', reopened === null, reopened?.message ?? '');
+
+    // Moved again by the owner editing the row: the earlier choice must not follow them.
+    const { data: direct } = await owner.from('memberships').update({ site_id: coburg.id }).eq('id', membershipId).select('id');
+    check('the choice covers one site only', direct?.length === 1 && (await siteOf()).history_shared === false);
+
+    const { data: hiddenHistory } = await owner.from('site_work_history').select('site_id').limit(1);
+    check('past sites are not readable through the API', (hiddenHistory?.length ?? 0) === 0, 'saw rows');
+
+    await admin.auth.admin.deleteUser(personId);
     await admin.from('site_messages').delete().in('site_id', [brunswick.id, coburg.id]);
   }
 
@@ -1699,7 +1808,7 @@ async function main() {
   {
     const anon = createClient<Database>(URL, ANON);
     for (const table of ['orgs', 'sites', 'suppliers', 'memberships', 'products', 'site_messages', 'site_message_reads',
-      'site_message_replies', 'site_message_thread_reads'] as const) {
+      'site_message_replies', 'site_message_thread_reads', 'site_work_history'] as const) {
       const { data } = await anon.from(table).select('*');
       check(`anon reads zero rows from ${table}`, (data?.length ?? 0) === 0, `got ${data?.length}`);
     }

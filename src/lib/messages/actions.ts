@@ -150,6 +150,7 @@ export async function sendReply(_prev: SendReplyState, formData: FormData): Prom
     })
     .select('created_at')
     .single();
+  if (error?.code === '42501') return { status: 'error', message: 'This conversation is closed, so the reply was not sent.' };
   if (error || !reply) return { status: 'error', message: `Could not send the reply (${error?.code ?? 'unknown'}).` };
 
   await markReadUpTo(supabase, { messageId: message.id, staffId }, session.userId, reply.created_at);

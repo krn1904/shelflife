@@ -7,6 +7,7 @@ import { PageHeader, SectionTitle } from '@/components/ui';
 import { SubmitButton } from '@/components/submit-button';
 import { MarkThreadsSeen, ReplyList, type SeenThread } from '@/components/message-thread';
 import { ReplyForm } from '@/components/reply-form';
+import { ClosedThread } from './closed-thread';
 import { MessageForm } from './message-form';
 
 /** Send a note to a site's staff, and see who has read the ones already sent. */
@@ -89,7 +90,11 @@ export default async function ManagerMessagesPage(props: PageProps<'/manage/mess
                           {label && <span className="ml-2 font-medium text-brand-text">{label}</span>}
                         </div>
                         <ReplyList replies={thread.replies} newIds={newIds} timeZone={site.timeZone} />
-                        <ReplyForm messageId={m.id} staffId={thread.staffId} label={`Reply to ${thread.staffName}`} />
+                        {thread.closed ? (
+                          <ClosedThread reason={thread.closed} staffName={thread.staffName} siteName={site.name} />
+                        ) : (
+                          <ReplyForm messageId={m.id} staffId={thread.staffId} label={`Reply to ${thread.staffName}`} />
+                        )}
                       </div>
                     );
                   })}

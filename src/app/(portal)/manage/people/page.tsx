@@ -1,15 +1,16 @@
 import { activeSite, requireRole } from '@/lib/auth/session';
 import { firstParam } from '@/lib/search-params';
-import { loadSitePeople } from '@/lib/people/data';
+import { loadSitePeople, loadTransferSites } from '@/lib/people/data';
 import { removeSiteMember } from '@/lib/people/actions';
-import { canRemove, rolesManagedBy } from '@/lib/people/rules';
+import { canMoveOrRemove, rolesManagedBy } from '@/lib/people/rules';
 import { PageHeader } from '@/components/ui';
 import { ConfirmSubmit } from '@/components/confirm-submit';
 import { AddPersonForm } from './add-person-form';
+import { TransferForm } from './transfer-form';
 
 const ROLE_LABEL = { staff: 'Staff', manager: 'Manager', owner: 'Owner', platform_admin: 'Platform admin' } as const;
 
-/** A site's managers and staff: owners add and remove both, managers add and remove staff. */
+/** A site's managers and staff: owners add, transfer and remove both, managers just staff. */
 export default async function PeoplePage(props: PageProps<'/manage/people'>) {
   const session = await requireRole('manager');
   const params = await props.searchParams;
@@ -17,7 +18,7 @@ export default async function PeoplePage(props: PageProps<'/manage/people'>) {
 
   if (!site) return <PageHeader title="People" subtitle="No site assigned" />;
 
-  const people = await loadSitePeople(site);
+  const [people, transferSites] = await Promise.all([loadSitePeople(site), loadTransferSites(site)]);
   const roles = rolesManagedBy(session.primaryRole);
   const me = { role: session.primaryRole, userId: session.userId };
   // Owners pick which of their sites to manage; a manager has just the one.
@@ -27,7 +28,7 @@ export default async function PeoplePage(props: PageProps<'/manage/people'>) {
     <div className="space-y-6">
       <PageHeader
         title="People"
-        subtitle={`Who works at ${site.name}. ${roles.includes('manager') ? 'Add or remove staff and managers.' : 'Add or remove staff.'}`}
+        subtitle={`Who works at ${site.name}. ${roles.includes('manager') ? 'Add, transfer or remove staff and managers.' : 'Add, transfer or remove staff.'}`}
       />
 
       {siteSites.length > 1 && (
@@ -53,7 +54,8 @@ export default async function PeoplePage(props: PageProps<'/manage/people'>) {
               <div className="truncate text-xs text-faint">{p.email}</div>
             </div>
             <span className="badge badge-brand ml-auto">{ROLE_LABEL[p.role]}</span>
-            {canRemove(me, p) && (
+            {canMoveOrRemove(me, p) && transferSites.length > 0 && <TransferForm person={p} sites={transferSites} />}
+            {canMoveOrRemove(me, p) && (
               <form action={removeSiteMember}>
                 <input type="hidden" name="membership_id" value={p.membershipId} />
                 <ConfirmSubmit

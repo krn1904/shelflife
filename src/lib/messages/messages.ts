@@ -12,6 +12,9 @@ import type { AppRole } from '@/lib/supabase/types';
  * device they sign in on and a shared tablet shows each person their own unread ones.
  */
 
+/** The new-message box on the manager's page, for links to jump to. */
+export const NEW_MESSAGE_ID = 'new-message';
+
 /** Same limit as the check on site_messages.body. Long enough for a shift note, short enough to read on a phone. */
 export const MESSAGE_MAX_LENGTH = 500;
 
@@ -48,10 +51,28 @@ export function unreadMessages<M extends { id: string }>(messages: M[], readIds:
 
 /**
  * A staff member sees only what was sent since they joined the site: someone starting a year
- * in shouldn't wade through a year of old notes. `joinedAt` is when their membership was created.
+ * in shouldn't wade through a year of old notes. `joinedAt` is when they joined this site, not the
+ * organisation. Someone back at a site may have its earlier messages shared too.
  */
 export function sentSince(sentAt: string, joinedAt: string): boolean {
   return new Date(sentAt).getTime() >= new Date(joinedAt).getTime();
+}
+
+/** The later of when this person last opened a thread and when they joined: what came before is not new. */
+export function readUpTo(lastReadAt: string | undefined, joinedAt: string): string {
+  return lastReadAt && sentSince(lastReadAt, joinedAt) ? lastReadAt : joinedAt;
+}
+
+export type StaffAccess = { joinedAt: string; historyShared: boolean };
+
+/**
+ * Why a thread takes no more replies, or null while it is open: its staff member has left the
+ * site, or came back without its earlier messages. RLS refuses the same replies.
+ */
+export function threadClosed(sentAt: string, staff: StaffAccess | undefined): 'left' | 'hidden' | null {
+  if (!staff) return 'left';
+  if (staff.historyShared || sentSince(sentAt, staff.joinedAt)) return null;
+  return 'hidden';
 }
 
 export type Recipient = { userId: string; name: string; joinedAt: string };

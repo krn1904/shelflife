@@ -230,6 +230,12 @@ applies the same rule, never to the caller's own membership or an organisation-w
 leaves the login. The People list reads memberships as the user (RLS) and looks up emails with
 the service key only for those ids.
 
+`transfer_site_member()` moves someone to another site of the same organisation, for the same
+callers as `remove_site_member()`, audited as `member.transferred`. A trigger records every site a
+person joins in `site_work_history` (no policies, server only), so the form can ask about sharing
+history only when they are going back, and the function refuses it otherwise. The platform admin's
+Site dropdown uses the same function when the role stays the same.
+
 **Reminders are in-app, per account.** There is no morning job and no Web Push. The staff and
 manager home screens read what is due today through `loadReminders()`
 ([reminders-data.ts](../src/lib/expiry/reminders-data.ts)): the same site (`activeSite`), the
@@ -251,8 +257,11 @@ timer, so an idle, visible tab does no work.
 polling, no realtime subscription. A manager inserts a `site_messages` row for their site; staff
 acknowledge with a `site_message_reads` row (primary key `(message_id, user_id)`, written with
 `ignoreDuplicates` so a double tap needs no update permission). Staff get only messages sent since
-their membership at the site was created (`memberships.created_at`, `sentSince()`), and
-`readSummary()` leaves later joiners out of each message's count. Under each note, that staff
+they joined the site (`memberships.site_joined_at`, reset by a trigger whenever `site_id` changes),
+or all of them if its history was shared when they were transferred back
+(`memberships.history_shared`). RLS decides this in `staff_sees_site_from()`; the app applies the
+same rule, and treats anything from before they joined as already read. `readSummary()` leaves
+later joiners out of each message's count. Under each note, that staff
 member has a private thread with the site's manager and owner (`site_message_replies`); other
 staff never see it. `unreadReplies()` is what the reader hasn't opened, from
 `site_message_thread_reads`. Opening Messages calls `markThreadsSeen()` up to the newest reply
@@ -262,11 +271,12 @@ request on plain ids, so the portal layout (unread notes and a new-reply link ab
 [message-notices.tsx](../src/components/message-notices.tsx)) and the Shift and Messages pages
 share one read. The actions call `refresh()` from `next/cache`, which re-renders the layout too,
 so a note leaves the screen as soon as it is acknowledged. Notes render inline at the top of the
-page, never floating, so they don't cover the reminder pop-up or the bottom tabs. RLS: everyone at
-the site reads messages; only `can_manage_site` at that site inserts (as themselves, `sent_by =
+page, never floating, so they don't cover the reminder pop-up or the bottom tabs. RLS: the
+site's manager and owner read every message, its staff those they can see (above); only `can_manage_site` at that site inserts (as themselves, `sent_by =
 auth.uid()`) or deletes; there is no update. A reader sees only their own read rows; the site's
 manager or owner sees all of them. Replies are insert-only, written as yourself, and only in a
-thread that belongs to someone on staff at the site. `require_active_org_write` stops an archived
+thread its staff member can still see. The manager's page asks `threadClosed()` the same question
+and shows why instead of a reply box. `require_active_org_write` stops an archived
 organisation sending.
 
 ---

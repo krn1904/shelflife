@@ -331,6 +331,7 @@ export type Database = {
       memberships: {
         Row: {
           created_at: string
+          history_shared: boolean
           id: string
           org_id: string
           role: Database["public"]["Enums"]["app_role"]
@@ -341,6 +342,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          history_shared?: boolean
           id?: string
           org_id: string
           role: Database["public"]["Enums"]["app_role"]
@@ -351,6 +353,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          history_shared?: boolean
           id?: string
           org_id?: string
           role?: Database["public"]["Enums"]["app_role"]
@@ -807,6 +810,32 @@ export type Database = {
           },
           {
             foreignKeyName: "site_products_site_id_fkey"
+            columns: ["site_id"]
+            isOneToOne: false
+            referencedRelation: "sites"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      site_work_history: {
+        Row: {
+          first_joined_at: string
+          site_id: string
+          user_id: string
+        }
+        Insert: {
+          first_joined_at?: string
+          site_id: string
+          user_id: string
+        }
+        Update: {
+          first_joined_at?: string
+          site_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "site_work_history_site_id_fkey"
             columns: ["site_id"]
             isOneToOne: false
             referencedRelation: "sites"
@@ -1289,7 +1318,14 @@ export type Database = {
         Returns: string
       }
       shares_org_with: { Args: { other_user: string }; Returns: boolean }
-      staff_joined_site_at: { Args: { p_site_id: string }; Returns: string }
+      staff_sees_site_from: {
+        Args: { p_site_id: string; p_user_id: string }
+        Returns: string
+      }
+      transfer_site_member: {
+        Args: { p_membership_id: string; p_share_history: boolean; p_site_id: string }
+        Returns: string
+      }
       write_audit: {
         Args: {
           p_action: string

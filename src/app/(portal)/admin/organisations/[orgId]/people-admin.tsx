@@ -10,6 +10,8 @@ import {
   type PersonFormState,
 } from '@/lib/admin/actions';
 import type { AppRole } from '@/lib/supabase/types';
+import { canShareHistory } from '@/lib/people/rules';
+import { ShareHistoryField } from '@/components/share-history-field';
 import { SubmitButton } from '@/components/submit-button';
 
 const ROLE_LABEL: Record<AppRole, string> = {
@@ -31,6 +33,7 @@ export type Person = {
   email: string;
   role: AppRole;
   siteId: string | null;
+  pastSiteIds: string[];
 };
 
 export function PeopleAdmin({
@@ -74,7 +77,11 @@ export function PeopleAdmin({
 
 function RoleEditor({ person, sites }: { person: Person; sites: SiteOption[] }) {
   const [role, setRole] = useState<AppRole>(person.role);
+  const [siteId, setSiteId] = useState(person.siteId ?? '');
   const needsSite = SITE_ROLES.includes(role);
+  const newSite = sites.find((s) => s.id === siteId && s.id !== person.siteId);
+  // A transfer keeps the role; a role change starts fresh.
+  const askHistory = newSite && role === person.role && canShareHistory(role, person.pastSiteIds, newSite.id);
 
   return (
     <div className="mt-2.5 flex flex-wrap items-end gap-2">
@@ -97,7 +104,8 @@ function RoleEditor({ person, sites }: { person: Person; sites: SiteOption[] }) 
           Site
           <select
             name="site_id"
-            defaultValue={person.siteId ?? ''}
+            value={siteId}
+            onChange={(e) => setSiteId(e.target.value)}
             disabled={!needsSite}
             className="field mt-1 block sm:w-48"
           >
@@ -107,6 +115,7 @@ function RoleEditor({ person, sites }: { person: Person; sites: SiteOption[] }) 
             ))}
           </select>
         </label>
+        {askHistory && <ShareHistoryField key={newSite.id} siteName={newSite.name} />}
         <SubmitButton className="btn btn-outline" pendingLabel="Updating…">Update</SubmitButton>
       </form>
 
