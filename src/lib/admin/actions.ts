@@ -375,10 +375,9 @@ export async function addPerson(_prev: PersonFormState, formData: FormData): Pro
 
   if (error) {
     if (isNew && userId) await admin.auth.admin.deleteUser(userId);
-    // unique nulls not distinct (user_id, org_id, site_id) — they already hold a membership
-    // at this scope (this site, or organisation-wide when site_id is null).
+    // unique (user_id, org_id): one membership per person, so a move is an update, not an add.
     if (error.code === '23505') {
-      return { status: 'error', message: 'That person already has this role here.' };
+      return { status: 'error', message: 'That person is already in this organisation. To move them, change their site or role in the list.' };
     }
     return { status: 'error', message: `Could not add the membership (${error.code ?? 'unknown'}).` };
   }
