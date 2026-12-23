@@ -481,10 +481,9 @@ answers), `reminder_settings` (one row per site that changed the defaults), `exp
 staff and who has read them). (`push_subscriptions` was dropped in
 `20261005000001` when reminders moved in-app.)
 
-`memberships` is `unique nulls not distinct (user_id, org_id, site_id)`. Organisation-wide
-roles (owner, platform admin) store `site_id = null`, and a plain unique constraint lets NULLs
-repeat, so those rows could be duplicated and `onConflict: 'user_id,org_id,site_id'` upserts
-never matched them.
+`memberships` is `unique (user_id, org_id)`: one membership per person per organisation, so staff
+and managers have one site and moving someone changes its `site_id`. `can_manage_site(org)`
+relies on this, because it checks the role across the organisation rather than at one site.
 
 Tracking mode is resolved from the catalogue default plus the optional per-site override via
 `effectiveTrackingMode(...)` in `products/tracking.ts` — the engine uses the same function so app
