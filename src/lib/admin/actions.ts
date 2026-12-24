@@ -147,6 +147,8 @@ export async function createOrganisation(
       status: 'error',
       message: `${provisionError?.code === '23505'
         ? 'That organisation slug is already in use.'
+        : provisionError?.code === '23P01'
+        ? 'That person is on staff at another organisation, so they can’t own this one too.'
         : `Could not create the organisation (${provisionError?.code ?? 'unknown'}).`
       }${cleanup?.error ? ` The unused owner account also needs manual cleanup: ${cleanup.error.message}` : ''}`,
     };
@@ -286,7 +288,7 @@ export type PersonFormState =
   | { status: 'created'; email: string; tempPassword: string }
   | { status: 'linked'; email: string }
   | { status: 'transferred'; email: string; fromOrg: string }
-  | { status: 'choose'; person: z.infer<typeof NewPerson>; elsewhere: OtherMembership[] };
+  | { status: 'choose'; person: z.infer<typeof NewPerson>; elsewhere: OtherMembership[]; canAddToBoth: boolean };
 
 export type OtherMembership = {
   membershipId: string;
@@ -402,7 +404,10 @@ export async function addPerson(_prev: PersonFormState, formData: FormData): Pro
       archived: m.orgs.status === 'archived',
     }));
     if (!alreadyHere && elsewhere.length > 0 && !choice.data) {
-      return { status: 'choose', person: parsed.data, elsewhere };
+      // Staff work at one organisation at a time, whether they are staff here or there.
+      const canAddToBoth = !elsewhere.some((m) =>
+        !m.archived && (m.role === 'staff' || parsed.data.role === 'staff'));
+      return { status: 'choose', person: parsed.data, elsewhere, canAddToBoth };
     }
 
     if (choice.data && choice.data !== 'both') {
@@ -428,6 +433,9 @@ export async function addPerson(_prev: PersonFormState, formData: FormData): Pro
     // unique (user_id, org_id): one membership per person, so a move is an update, not an add.
     if (error.code === '23505') {
       return { status: 'error', message: 'That person is already in this organisation. To move them, change their site or role in the list.' };
+    }
+    if (error.code === '23P01') {
+      return { status: 'error', message: 'Staff can’t work in two organisations at once. Remove them from the others first.' };
     }
     // Leaving the organisation that makes you a platform admin takes away the right to add.
     if (transferFrom && error.code === '42501') {

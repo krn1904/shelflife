@@ -62,12 +62,15 @@ From `/admin/organisations/[orgId]`, a platform admin can:
 An account can hold one membership per organisation, so staff and managers work at one site.
 Moving someone means changing their site, not adding them again: adding a person who is already
 in the organisation is rejected with a message that says so. Uniqueness is by account, not name,
-so people who share a name are unaffected, and one account may belong to several organisations.
+so people who share a name are unaffected. An owner or manager's account may belong to several
+organisations. Staff work at one at a time, because the app shows them only one: a trigger on
+`memberships` refuses a second active organisation for anyone who is staff in either.
 
 Adding an email that already belongs to another organisation changes nothing until the platform
 admin picks one of these in a pop-up:
 
 - **Add to both organisations**: they keep their access there and get the new membership here.
+  Not offered when they are staff there or being added as staff here.
 - **Transfer from that organisation**: `transfer_organisation_member()` (migration
   `20261205000003`) removes that membership and adds the new one in one transaction. They start
   fresh here. Each organisation's audit log records only its own side, as a removal or an addition.

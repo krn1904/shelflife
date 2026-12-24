@@ -285,7 +285,7 @@ function OtherOrganisationDialog({
   pending,
 }: AddPersonAction & { state: { status: 'choose' } }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { person, elsewhere } = state;
+  const { person, elsewhere, canAddToBoth } = state;
 
   // Each answer from the server is a new state, so asking again reopens a cancelled dialog.
   useEffect(() => dialog.current?.showModal(), [state]);
@@ -306,8 +306,9 @@ function OtherOrganisationDialog({
         ))}
       </ul>
       <p className="mt-3 text-sm text-muted">
-        Add them here and keep their access there, or transfer them: they lose access there and start
-        fresh here.
+        {canAddToBoth
+          ? 'Add them here and keep their access there, or transfer them: they lose access there and start fresh here.'
+          : 'Staff can’t work in two organisations at once. If you transfer them, they lose access there and start fresh here.'}
       </p>
 
       <form action={formAction} className="mt-4 flex flex-col gap-2">
@@ -316,9 +317,11 @@ function OtherOrganisationDialog({
         <input type="hidden" name="full_name" value={person.full_name} />
         <input type="hidden" name="role" value={person.role} />
         <input type="hidden" name="site_id" value={person.site_id ?? ''} />
-        <button type="submit" name="choice" value="both" disabled={pending} className="btn btn-primary">
-          {elsewhere.length === 1 ? 'Add to both organisations' : 'Add here and keep the others'}
-        </button>
+        {canAddToBoth && (
+          <button type="submit" name="choice" value="both" disabled={pending} className="btn btn-primary">
+            {elsewhere.length === 1 ? 'Add to both organisations' : 'Add here and keep the others'}
+          </button>
+        )}
         {elsewhere.filter((m) => !m.archived).map((m) => (
           <button
             key={m.membershipId}

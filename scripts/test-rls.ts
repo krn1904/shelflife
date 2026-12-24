@@ -1704,6 +1704,34 @@ async function main() {
     const { error: repeatedTransfer } = await platform.rpc('transfer_organisation_member', transfer);
     check('a transfer from an organisation they have left is refused', repeatedTransfer?.code === 'P0002',
       repeatedTransfer?.message ?? 'rpc succeeded');
+
+    // They are staff at united now.
+    const addToMetro = (role: 'owner' | 'staff') => platform.rpc('add_organisation_member', {
+      p_org_id: metro.id,
+      p_user_id: rpcMemberId,
+      p_site_id: role === 'staff' ? metroSiteId : null,
+      p_role: role,
+      p_email: rpcMemberEmail,
+    });
+    const { data: { id: metroSiteId } } = await admin.from('sites')
+      .select('id').eq('org_id', metro.id).limit(1).single().throwOnError();
+    const { error: staffTwice } = await addToMetro('staff');
+    check('staff cannot be added to a second organisation', staffTwice?.code === '23P01',
+      staffTwice?.message ?? 'rpc succeeded');
+    const { error: staffAsOwner } = await addToMetro('owner');
+    check('nor as an owner there', staffAsOwner?.code === '23P01', staffAsOwner?.message ?? 'rpc succeeded');
+
+    const { data: unitedMembership } = await admin.from('memberships')
+      .select('id').eq('user_id', rpcMemberId).single();
+    const setUnitedRole = (role: 'manager' | 'staff') => platform.rpc('update_organisation_member', {
+      p_membership_id: unitedMembership!.id, p_site_id: rpcSite!, p_role: role,
+    });
+    await setUnitedRole('manager');
+    const { error: managerTwice } = await addToMetro('owner');
+    check('a manager can be added to a second organisation', managerTwice === null, managerTwice?.message ?? '');
+    const { error: demoted } = await setUnitedRole('staff');
+    check('someone in two organisations cannot become staff', demoted?.code === '23P01',
+      demoted?.message ?? 'rpc succeeded');
     await admin.auth.admin.deleteUser(rpcMemberId);
 
     const { error: rpcSiteRemoval } = await platform.rpc('remove_empty_site', {
