@@ -478,11 +478,20 @@ export async function updateMemberRole(formData: FormData): Promise<void> {
   const site = await resolveSite(admin, membership.org_id, parsed.data.role, parsed.data.site_id);
   if (!site.ok) return;
 
-  const { error } = await user.rpc('update_organisation_member', {
-    p_membership_id: membership.id,
-    p_role: parsed.data.role,
-    p_site_id: site.siteId,
-  });
+  // Same role at another site is a transfer, which also takes the choice about history.
+  const isTransfer = membership.role === parsed.data.role && site.siteId !== null
+    && membership.site_id !== null && site.siteId !== membership.site_id;
+  const { error } = isTransfer
+    ? await user.rpc('transfer_site_member', {
+        p_membership_id: membership.id,
+        p_site_id: site.siteId!,
+        p_share_history: formData.get('share_history') === 'on',
+      })
+    : await user.rpc('update_organisation_member', {
+        p_membership_id: membership.id,
+        p_role: parsed.data.role,
+        p_site_id: site.siteId,
+      });
   if (error) return;
 
   revalidateOrganisation(membership.org_id);
