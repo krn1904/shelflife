@@ -232,7 +232,7 @@ platform admin page has the same button.
 Four roles, enforced at the database level so organisation isolation does not depend on UI correctness:
 
 - **`platform_admin`** — across organisations; provision, archive and restore organisations; support access is audit-logged
-- **`owner`** — every site in their organisation; analytics, and adding or removing staff and managers
+- **`owner`** — every site in their organisation; analytics, and adding, transferring or removing staff and managers
 - **`manager`** — one site; deliveries, expiry board, waste, product settings, reminder settings, messages to staff, adding, transferring or removing staff
 - **`staff`** — one site, phone only; receive, action list, expiry board, waste, rotation checks, the manager's messages
 
