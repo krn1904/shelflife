@@ -1250,6 +1250,16 @@ export type Database = {
           supplier_id: string
         }[]
       }
+      transfer_organisation_member: {
+        Args: {
+          p_email: string
+          p_membership_id: string
+          p_org_id: string
+          p_role: Database["public"]["Enums"]["app_role"]
+          p_site_id: string | null
+        }
+        Returns: string
+      }
       update_organisation_member: {
         Args: {
           p_membership_id: string

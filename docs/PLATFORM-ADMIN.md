@@ -49,7 +49,8 @@ refuse a login that already belongs to another organisation. Everything else bel
 
 From `/admin/organisations/[orgId]`, a platform admin can:
 
-- Add or link a person
+- Add or link a person (when the login already belongs to another organisation, a pop-up asks
+  first; see below)
 - Assign `staff`, `manager`, `owner` or `platform_admin`
 - Pin staff and managers to one site
 - Change roles
@@ -60,6 +61,18 @@ An account can hold one membership per organisation, so staff and managers work 
 Moving someone means changing their site, not adding them again: adding a person who is already
 in the organisation is rejected with a message that says so. Uniqueness is by account, not name,
 so people who share a name are unaffected, and one account may belong to several organisations.
+
+Adding an email that already belongs to another organisation changes nothing until the platform
+admin picks one of these in a pop-up:
+
+- **Add to both organisations**: they keep their access there and get the new membership here.
+- **Transfer from that organisation**: `transfer_organisation_member()` (migration
+  `20261205000003`) removes that membership and adds the new one in one transaction. They start
+  fresh here. Each organisation's audit log records only its own side, as a removal or an addition.
+- **Cancel**: nothing changes.
+
+Someone in several other organisations can be transferred out of one at a time. An archived
+organisation is listed without a transfer button, because its memberships are read-only.
 
 A password reset requires confirmation, invalidates the current password and displays the new
 generated password once. The password itself is never written to the audit log. The current

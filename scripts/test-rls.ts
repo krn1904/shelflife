@@ -1472,6 +1472,33 @@ async function main() {
     });
     check('platform admin can remove a member through the audited RPC',
       rpcMemberRemoval === null, rpcMemberRemoval?.message ?? '');
+
+    const { data: metroMembership } = await admin.from('memberships')
+      .insert({ org_id: metro.id, user_id: rpcMemberId, site_id: null, role: 'owner' })
+      .select('id').single();
+    const transfer = {
+      p_membership_id: metroMembership!.id,
+      p_org_id: united.id,
+      p_site_id: rpcSite!,
+      p_role: 'staff' as const,
+      p_email: rpcMemberEmail,
+    };
+    const orgsOfMember = async () =>
+      (await admin.from('memberships').select('org_id').eq('user_id', rpcMemberId)).data!.map((m) => m.org_id);
+
+    const { error: ownerTransfer } = await owner.rpc('transfer_organisation_member', transfer);
+    check('an owner cannot transfer someone to another organisation', ownerTransfer?.code === '42501',
+      ownerTransfer?.message ?? 'rpc succeeded');
+    const { error: failedTransfer } = await platform.rpc('transfer_organisation_member',
+      { ...transfer, p_site_id: null });
+    check('a transfer that fails leaves them where they were',
+      failedTransfer !== null && (await orgsOfMember()).join() === metro.id, failedTransfer?.message ?? 'rpc succeeded');
+    const { error: transferError } = await platform.rpc('transfer_organisation_member', transfer);
+    check('platform admin can transfer someone between organisations',
+      transferError === null && (await orgsOfMember()).join() === united.id, transferError?.message ?? '');
+    const { error: repeatedTransfer } = await platform.rpc('transfer_organisation_member', transfer);
+    check('a transfer from an organisation they have left is refused', repeatedTransfer?.code === 'P0002',
+      repeatedTransfer?.message ?? 'rpc succeeded');
     await admin.auth.admin.deleteUser(rpcMemberId);
 
     const { error: rpcSiteRemoval } = await platform.rpc('remove_empty_site', {
