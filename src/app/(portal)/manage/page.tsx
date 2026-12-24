@@ -89,7 +89,7 @@ export default async function ManagePage() {
             title="Message staff"
             hint={replyLabel ? `${replyLabel} · see who has read each note` : 'Send a note; see who has read it'}
           />
-          <QuickAction href="/manage/people" title="People" hint="Add or remove the people who work here" />
+          <QuickAction href="/manage/people" title="People" hint="Add, transfer or remove the people who work here" />
         </div>
       </div>
 

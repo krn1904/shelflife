@@ -192,10 +192,13 @@ delete one (it disappears for anyone who hadn't read it).
 
 Staff see only messages sent **since they joined the site**, so someone starting a year in
 doesn't have a year of old notes to tap through. On the manager's list they don't count towards
-earlier messages either; a message sent before anyone now on staff joined says so.
+earlier messages either; a message sent before anyone now on staff joined says so. Someone
+transferred back to a site they worked at before can be given its earlier messages, already read.
 
 Each staff member can reply under a note. That thread is private to them and the people who
-run the site: other staff never see it, and a manager answers in that same thread. A reply
+run the site: other staff never see it, and a manager answers in that same thread. If the staff
+member has left the site, or came back without its earlier messages, the thread shows as closed
+to the manager instead of taking a reply they would never see. A reply
 shows as new until the person opens Messages. Like the reminders it lives in the account,
 so it follows a person to whichever device they sign in on, and nothing is pushed — a message
 appears the next time staff open a page or come back to the app.
@@ -250,10 +253,13 @@ whether to add them to both or transfer them.
 
 From then on the organisation runs its own people under **Site → People** (owners also reach it
 from **Group → People**): an **owner** adds or removes staff and managers at any of their sites,
-and a **manager** adds or removes staff at their own site. Adding someone creates their login
+and a **manager** adds or removes staff at their own site. The same people can **transfer**
+someone to another site in the organisation, straight away. If a staff member worked there before, a
+tick box asks whether to share that site's earlier messages; left unticked, it is a fresh start.
+Adding someone creates their login
 and shows a temporary password once, to hand over. Removing someone takes away their access but
 keeps the login, so their past work stays attributed and they can be added back. Nobody makes
-an owner or platform admin this way, nobody removes themselves, and a login that already
+an owner or platform admin this way, nobody transfers or removes themselves, and a login that already
 belongs to another organisation can't be added; those stay with the platform admin.
 
 ## Deploying

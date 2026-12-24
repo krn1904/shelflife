@@ -8,7 +8,9 @@ import {
   newRepliesLabel,
   readCountLabel,
   readSummary,
+  readUpTo,
   sentSince,
+  threadClosed,
   unreadMessages,
   unreadReplies,
   validateMessageBody,
@@ -171,4 +173,23 @@ test('the new-replies label is singular, plural, or nothing', () => {
   assert.equal(newRepliesLabel(0), null);
   assert.equal(newRepliesLabel(1), '1 new reply');
   assert.equal(newRepliesLabel(4), '4 new replies');
+});
+
+test('a thread closes when its staff member could not read a reply', () => {
+  const before = '2026-01-01T00:00:00Z';
+  const joinedAt = '2026-06-01T00:00:00Z';
+  const after = '2026-07-01T00:00:00Z';
+  assert.equal(threadClosed(after, { joinedAt, historyShared: false }), null);
+  assert.equal(threadClosed(before, { joinedAt, historyShared: false }), 'hidden', 'back without the history');
+  assert.equal(threadClosed(before, { joinedAt, historyShared: true }), null, 'back with it');
+  assert.equal(threadClosed(after, undefined), 'left', 'moved away');
+});
+
+test('shared history comes back read, and only later answers are new', () => {
+  const joinedAt = '2026-11-25T03:15:00Z';
+  const later = reply('sam-2', 'ava', 'sam', '2026-11-25T04:00:00Z');
+  const thread = [AVA_ASKS, SAM_ANSWERS_AVA, later];
+  assert.deepEqual(ids(unreadReplies(thread, 'ava', readUpTo(undefined, joinedAt))), ['sam-2'], 'never opened');
+  assert.deepEqual(ids(unreadReplies(thread, 'ava', readUpTo('2026-11-25T03:05:00Z', joinedAt))), ['sam-2'], 'opened before leaving');
+  assert.deepEqual(ids(unreadReplies(thread, 'ava', readUpTo('2026-11-25T05:00:00Z', joinedAt))), [], 'opened since');
 });

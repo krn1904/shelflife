@@ -8,6 +8,7 @@ import { Stat } from '@/components/stat';
 import { PageHeader, SectionTitle } from '@/components/ui';
 import { formatAud } from '@/lib/charts/tokens';
 import type { Tables } from '@/lib/supabase/database.types';
+import { loadPastSites } from '@/lib/people/data';
 import { fetchAllPages } from '@/lib/pagination';
 import { SiteAdmin, type ManagedSite } from './site-admin';
 import { PeopleAdmin, type Person } from './people-admin';
@@ -123,6 +124,8 @@ export default async function OrganisationPage(
     ]),
   );
 
+  const pastSites = await loadPastSites(members.map((membership) => membership.user_id));
+
   const siteRows = sites;
   const removable = org.status === 'active'
     ? await removableSiteIds(supabase, siteRows.map((site) => site.id))
@@ -138,6 +141,7 @@ export default async function OrganisationPage(
     email: userById.get(membership.user_id)?.email ?? '—',
     role: membership.role,
     siteId: membership.site_id,
+    pastSiteIds: pastSites.get(membership.user_id) ?? [],
   }));
 
   const { error: visitAuditError } = await supabase.rpc('write_audit', {
