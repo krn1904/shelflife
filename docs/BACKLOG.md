@@ -28,6 +28,14 @@ another site in the organisation, and choose whether someone going back sees its
 
 ---
 
+## Revisit the database design
+
+**Asked for (2026-12-24):** a review of the whole database now that many changes have been added
+one at a time: look for redundant data, and for a structure that would handle it better. It is a
+general review, not a fix for a known problem.
+
+---
+
 ## Supplier overview for managers
 
 **Asked for:** a detailed manager screen, built with the manager portal work, not a bare
