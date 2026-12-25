@@ -36,19 +36,6 @@ general review, not a fix for a known problem.
 
 ---
 
-## One owner with several organisations
-
-**Decided (2026-12-25), not needed for now:** a person belongs to one organisation, owners included
-(`unique (user_id)` on `memberships`). An organisation is the owner's business, not a brand, so an
-owner with a Metro and a United keeps both as sites in one organisation and manages them together.
-The sites then share suppliers, the organisation's own products and the Group page's totals.
-
-**Look at it again** only if one login must run businesses that have to stay separate. That needs
-more than dropping the constraint: a way to switch organisation in the app, and the add-a-person
-pop-up offering to keep both.
-
----
-
 ## Supplier overview for managers
 
 **Asked for:** a detailed manager screen, built with the manager portal work, not a bare
