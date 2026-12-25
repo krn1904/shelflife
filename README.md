@@ -244,10 +244,19 @@ Leave `NEXT_PUBLIC_DEMO_MODE` unset anywhere real.
 
 ### Organisation administration
 
+An **organisation** is an owner's whole business, and its **sites** are the stations they run.
+Name it after the business, not the brand. An owner with a Metro in Geelong and a United in
+Leverton has one organisation, such as "Dana's Stations", with "Metro Geelong" and "United
+Leverton" as its sites, and manages both with one login. The sites share suppliers, the
+organisation's own products and the **Group** page's totals. Staff and managers work at one site.
+
 The platform-admin portal creates each organisation with its first site and owner account.
 Archiving an organisation preserves its users and operational history while blocking member
 access and pausing expiry processing and notifications. Platform admins can continue to inspect
 and restore it. The UI never permanently deletes an organisation.
+
+A person belongs to one organisation at a time, owners included. When the platform admin adds someone who is
+already in another one, a pop-up offers to transfer them.
 
 From then on the organisation runs its own people under **Site → People** (owners also reach it
 from **Group → People**): an **owner** adds or removes staff and managers at any of their sites,

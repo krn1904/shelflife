@@ -1417,6 +1417,8 @@ async function main() {
     check('platform admin cannot bypass audited organisation provisioning',
       directOrgInsert !== null, directOrgInsert ? '' : 'insert unexpectedly succeeded');
 
+    const newOwnerEmail = 'rls-new-owner@shelflife.test';
+    const newOwnerId = await newLogin(admin, newOwnerEmail);
     const provisionSlug = `provision-${Date.now()}`;
     const { data: provisioned, error: provisionError } = await platform.rpc(
       'provision_organisation',
@@ -1426,8 +1428,8 @@ async function main() {
         p_site_name: 'First site',
         p_site_timezone: 'Australia/Melbourne',
         p_site_address: null,
-        p_owner_user_id: otherUser!.id,
-        p_owner_email: 'owner@united-petroleum.test',
+        p_owner_user_id: newOwnerId,
+        p_owner_email: newOwnerEmail,
       },
     );
     const provisionResult = provisioned as { org_id?: string; site_id?: string } | null;
@@ -1479,12 +1481,13 @@ async function main() {
     await admin.from('memberships').insert({
       org_id: cascadeOrg!.id,
       site_id: cascadeSite!.id,
-      user_id: otherUser!.id,
+      user_id: newOwnerId,
       role: 'manager',
     });
     const { error: cascadeDeleteError } = await admin.from('orgs').delete().eq('id', cascadeOrg!.id);
     check('hard delete can cascade through sites and memberships',
       cascadeDeleteError === null, cascadeDeleteError?.message ?? '');
+    await admin.auth.admin.deleteUser(newOwnerId);
 
     const jobSlug = `job-guard-${Date.now()}`;
     const { data: jobOrg } = await admin
@@ -1621,14 +1624,16 @@ async function main() {
     check('platform admin can add a member through the audited RPC',
       rpcMembershipError === null && Boolean(rpcMembership), rpcMembershipError?.message ?? '');
 
+    const orgWideEmail = 'rls-org-wide@shelflife.test';
+    const orgWideId = await newLogin(admin, orgWideEmail);
     const { data: orgWideMembership, error: orgWideMembershipError } = await platform.rpc(
       'add_organisation_member',
       {
         p_org_id: united.id,
-        p_user_id: platformUser!.id,
+        p_user_id: orgWideId,
         p_site_id: null,
         p_role: 'owner',
-        p_email: 'admin@shelflife.test',
+        p_email: orgWideEmail,
       },
     );
     check('organisation-wide membership RPC accepts an explicit null site',
@@ -1637,10 +1642,10 @@ async function main() {
 
     const { error: duplicateOrgWideError } = await platform.rpc('add_organisation_member', {
       p_org_id: united.id,
-      p_user_id: platformUser!.id,
+      p_user_id: orgWideId,
       p_site_id: null,
       p_role: 'owner',
-      p_email: 'admin@shelflife.test',
+      p_email: orgWideEmail,
     });
     check('duplicate organisation-wide membership is a unique violation',
       duplicateOrgWideError?.code === '23505',
@@ -1648,6 +1653,7 @@ async function main() {
     await platform.rpc('remove_organisation_member', {
       p_membership_id: orgWideMembership!,
     });
+    await admin.auth.admin.deleteUser(orgWideId);
 
     const { error: assignedSiteRemoval } = await platform.rpc('remove_empty_site', {
       p_site_id: rpcSite!,
@@ -1677,6 +1683,37 @@ async function main() {
     });
     check('platform admin can remove a member through the audited RPC',
       rpcMemberRemoval === null, rpcMemberRemoval?.message ?? '');
+
+    const { data: metroMembership } = await admin.from('memberships')
+      .insert({ org_id: metro.id, user_id: rpcMemberId, site_id: null, role: 'owner' })
+      .select('id').single();
+    const transfer = {
+      p_membership_id: metroMembership!.id,
+      p_org_id: united.id,
+      p_site_id: rpcSite!,
+      p_role: 'staff' as const,
+      p_email: rpcMemberEmail,
+    };
+    const orgsOfMember = async () =>
+      (await admin.from('memberships').select('org_id').eq('user_id', rpcMemberId)).data!.map((m) => m.org_id);
+
+    const { error: ownerTransfer } = await owner.rpc('transfer_organisation_member', transfer);
+    check('an owner cannot transfer someone to another organisation', ownerTransfer?.code === '42501',
+      ownerTransfer?.message ?? 'rpc succeeded');
+    const { error: failedTransfer } = await platform.rpc('transfer_organisation_member',
+      { ...transfer, p_site_id: null });
+    check('a transfer that fails leaves them where they were',
+      failedTransfer !== null && (await orgsOfMember()).join() === metro.id, failedTransfer?.message ?? 'rpc succeeded');
+    const { error: transferError } = await platform.rpc('transfer_organisation_member', transfer);
+    check('platform admin can transfer someone between organisations',
+      transferError === null && (await orgsOfMember()).join() === united.id, transferError?.message ?? '');
+    const { error: repeatedTransfer } = await platform.rpc('transfer_organisation_member', transfer);
+    check('a transfer from an organisation they have left is refused', repeatedTransfer?.code === 'P0002',
+      repeatedTransfer?.message ?? 'rpc succeeded');
+    const { error: secondOrg } = await platform.rpc('add_organisation_member', {
+      p_org_id: metro.id, p_user_id: rpcMemberId, p_site_id: null, p_role: 'owner', p_email: rpcMemberEmail,
+    });
+    check('nobody can be in two organisations', secondOrg?.code === '23505', secondOrg?.message ?? 'rpc succeeded');
     await admin.auth.admin.deleteUser(rpcMemberId);
 
     const { error: rpcSiteRemoval } = await platform.rpc('remove_empty_site', {

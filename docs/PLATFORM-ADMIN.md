@@ -32,7 +32,7 @@ organisation.
 
 If the email is new, ShelfLife creates a confirmed Auth account and displays its generated password
 once. If the email already exists, ShelfLife links the existing account without changing its
-password. Creation succeeds only after the organisation, first site and owner membership exist;
+password, unless that person already belongs to an organisation, which is refused. Creation succeeds only after the organisation, first site and owner membership exist;
 those rows and their audit entry are one database transaction. Failed onboarding attempts remove
 only a newly created, otherwise-unused Auth account.
 
@@ -50,7 +50,7 @@ refuse a login that already belongs to another organisation. Everything else bel
 
 From `/admin/organisations/[orgId]`, a platform admin can:
 
-- Add or link a person
+- Add a person, or transfer them from another organisation
 - Assign `staff`, `manager`, `owner` or `platform_admin`
 - Pin staff and managers to one site
 - Change roles, or transfer someone by changing their site (with the same choice about earlier
@@ -58,10 +58,18 @@ From `/admin/organisations/[orgId]`, a platform admin can:
 - Remove an organisation membership without deleting the Auth account
 - Reset a member's password
 
-An account can hold one membership per organisation, so staff and managers work at one site.
-Moving someone means changing their site, not adding them again: adding a person who is already
-in the organisation is rejected with a message that says so. Uniqueness is by account, not name,
-so people who share a name are unaffected, and one account may belong to several organisations.
+An account has one membership: one organisation, and for staff and managers one site in it. The
+database enforces this for every role (`unique (user_id)` on `memberships`). Uniqueness is by
+account, not name, so people who share a name are unaffected. Within the organisation, moving
+someone means changing their site, not adding them again: adding a person who is already there is
+rejected with a message that says so.
+
+Adding an email that already belongs to another organisation changes nothing at first. A pop-up
+names that organisation and offers **Transfer** or **Cancel**. `transfer_organisation_member()`
+(migration `20261205000003`) removes the old membership and adds the new one in one transaction,
+and the person starts fresh. Each organisation's audit log records only its own side, as a removal
+or an addition. Someone in an archived organisation can be transferred only after it is restored,
+because its memberships are read-only.
 
 A password reset requires confirmation, invalidates the current password and displays the new
 generated password once. The password itself is never written to the audit log. The current
