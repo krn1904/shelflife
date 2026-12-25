@@ -63,6 +63,9 @@ command — and the only difference is which project `.env.local` points at:
 | Data | `npm run db:reset` | `npm run db:reset` |
 | `.env.local` | URL and keys printed by `supabase start` | the project's API settings |
 
+Also set `SEED_ADMIN_PASSWORD` in `.env.local` to a password of your own. The seed gives it to the
+platform admin login and refuses to run without it.
+
 ```bash
 nvm use
 npm install
@@ -347,9 +350,8 @@ checks, and three weeks of `expiry-engine` runs including one failure.
 | `staff@demo.shelflife.app` | `shelflife-demo` | staff | Demo · Brunswick |
 | `manager@demo.shelflife.app` | `shelflife-demo` | manager | Demo · Brunswick |
 | `owner@demo.shelflife.app` | `shelflife-demo` | owner | all three demo sites |
-| `admin@demo.shelflife.app` | `shelflife-demo` | platform admin | every organisation |
+| `admin@demo.shelflife.app` | your `SEED_ADMIN_PASSWORD` | platform admin | every organisation |
 | `coburg.manager@demo.shelflife.app`, `coburg.staff@…`, `preston.staff@…` | `shelflife-demo` | manager / staff | their demo site |
-| `admin@shelflife.test` | `shelflife-dev-password` | platform admin | every organisation |
 | `owner@metro-petroleum.test` | `shelflife-dev-password` | owner | all three Metro Petroleum sites |
 | `manager@metro-petroleum.test` / `staff@metro-petroleum.test` | `shelflife-dev-password` | manager / staff | Metro Petroleum · Brunswick |
 | `coburg.manager@metro-petroleum.test` / `preston.staff@metro-petroleum.test` | `shelflife-dev-password` | manager / staff | their Metro Petroleum site |
