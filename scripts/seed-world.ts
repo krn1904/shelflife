@@ -171,7 +171,7 @@ export type CatalogueProduct = {
 // ---------------------------------------------------------------------------------------
 // People and organisations
 
-/** A null password is a platform admin: reset-db takes theirs from SEED_ADMIN_PASSWORD. */
+/** A null password is the platform admin: reset-db takes it from SEED_ADMIN_PASSWORD. */
 export type SeedUser = { key: string; email: string; fullName: string; password: string | null };
 
 type MemberConfig = { user: string; role: AppRole; site: string | null };
@@ -243,6 +243,8 @@ const ORGS: OrgConfig[] = [
       { key: 'preston', name: 'Preston', address: '15 High St, Preston VIC 3072' },
     ],
     members: [
+      // The one platform admin still needs an org row (org_id is NOT NULL); is_platform_admin()
+      // then widens every policy regardless of which org that row points at.
       ...DEMO_LOGINS.map((l) => ({
         user: demoKey(l.role),
         role: l.role,
@@ -257,7 +259,7 @@ const ORGS: OrgConfig[] = [
   {
     key: 'metro', name: 'Metro Petroleum', slug: 'metro-petroleum', isDemo: false,
     createdDaysAgo: 200, historyDays: 180, adoptedDaysAgo: 60, rangeShare: 0.85,
-    archivedDaysAgo: null, admin: 'platform-admin',
+    archivedDaysAgo: null, admin: 'demo-admin',
     // test-rls expects exactly three sites here and staff pinned to the first.
     sites: [
       { key: 'brunswick', name: 'Brunswick', address: '401 Lygon St, Brunswick East VIC 3057' },
@@ -270,16 +272,13 @@ const ORGS: OrgConfig[] = [
       { user: 'metro-staff', role: 'staff', site: 'brunswick' },
       { user: 'metro-coburg-manager', role: 'manager', site: 'coburg' },
       { user: 'metro-preston-staff', role: 'staff', site: 'preston' },
-      // A platform admin still needs an org row (org_id is NOT NULL); is_platform_admin()
-      // then widens every policy regardless of which org that row points at.
-      { user: 'platform-admin', role: 'platform_admin', site: null },
     ],
     suppliers: SUPPLIERS.filter((s) => s.name !== 'PFD Food Services'),
   },
   {
     key: 'united', name: 'United Petroleum', slug: 'united-petroleum', isDemo: false,
     createdDaysAgo: 120, historyDays: 90, adoptedDaysAgo: 45, rangeShare: 0.6,
-    archivedDaysAgo: null, admin: 'platform-admin',
+    archivedDaysAgo: null, admin: 'demo-admin',
     sites: [{ key: 'st-kilda', name: 'St Kilda', address: '88 Fitzroy St, St Kilda VIC 3182' }],
     members: [
       { user: 'united-owner', role: 'owner', site: null },
@@ -292,7 +291,7 @@ const ORGS: OrgConfig[] = [
     // Archived: the platform-admin portal's "Archived organisations" list and Restore.
     key: 'liberty', name: 'Liberty Oil', slug: 'liberty-oil', isDemo: false,
     createdDaysAgo: 170, historyDays: 150, adoptedDaysAgo: 90, rangeShare: 0.5,
-    archivedDaysAgo: 18, admin: 'platform-admin',
+    archivedDaysAgo: 18, admin: 'demo-admin',
     sites: [
       { key: 'footscray', name: 'Footscray', address: '120 Ballarat Rd, Footscray VIC 3011' },
       { key: 'sunshine', name: 'Sunshine', address: '300 Hampshire Rd, Sunshine VIC 3020' },
@@ -308,7 +307,7 @@ const ORGS: OrgConfig[] = [
     // Just onboarded: every empty state, and a site the admin can still remove.
     key: 'ampol', name: 'Ampol Eastern', slug: 'ampol-eastern', isDemo: false,
     createdDaysAgo: 2, historyDays: 0, adoptedDaysAgo: 0, rangeShare: 0,
-    archivedDaysAgo: null, admin: 'platform-admin',
+    archivedDaysAgo: null, admin: 'demo-admin',
     sites: [{ key: 'ringwood', name: 'Ringwood', address: '55 Maroondah Hwy, Ringwood VIC 3134' }],
     members: [{ user: 'ampol-owner', role: 'owner', site: null }],
     suppliers: [],
@@ -323,7 +322,6 @@ const USERS: SeedUser[] = [
   { key: 'demo-coburg-manager', email: 'coburg.manager@demo.shelflife.app', fullName: 'Alex (demo Coburg manager)', password: DEMO_PASSWORD },
   { key: 'demo-coburg-staff', email: 'coburg.staff@demo.shelflife.app', fullName: 'Casey (demo Coburg staff)', password: DEMO_PASSWORD },
   { key: 'demo-preston-staff', email: 'preston.staff@demo.shelflife.app', fullName: 'Jordan (demo Preston staff)', password: DEMO_PASSWORD },
-  { key: 'platform-admin', email: 'admin@shelflife.test', fullName: 'Platform Admin', password: null },
   { key: 'metro-owner', email: 'owner@metro-petroleum.test', fullName: 'Dana Owner', password: SEED_PASSWORD },
   { key: 'metro-manager', email: 'manager@metro-petroleum.test', fullName: 'Sam Manager', password: SEED_PASSWORD },
   { key: 'metro-staff', email: 'staff@metro-petroleum.test', fullName: 'Riley Staff', password: SEED_PASSWORD },
@@ -540,20 +538,20 @@ export function buildWorld(now: Date): World {
   const metro = orgs.find((o) => o.key === 'metro')!;
   const metroStaff = metro.memberships.find((m) => m.user_id === 'metro-staff')!;
   const coburgManager = metro.memberships.find((m) => m.user_id === 'metro-coburg-manager')!;
-  audit(metro, 'platform-admin', 'platform_admin.updated_role', at(dayAgo(40), 9, 12),
+  audit(metro, 'demo-admin', 'platform_admin.updated_role', at(dayAgo(40), 9, 12),
     { site_id: coburgManager.site_id, subject_type: 'membership', subject_id: coburgManager.id!,
       detail: { role: 'manager' } });
-  audit(metro, 'platform-admin', 'platform_admin.password_reset_requested', at(dayAgo(12), 15, 2),
+  audit(metro, 'demo-admin', 'platform_admin.password_reset_requested', at(dayAgo(12), 15, 2),
     { subject_type: 'membership', subject_id: metroStaff.id! });
-  audit(metro, 'platform-admin', 'platform_admin.reset_password', at(dayAgo(12), 15, 2),
+  audit(metro, 'demo-admin', 'platform_admin.reset_password', at(dayAgo(12), 15, 2),
     { subject_type: 'membership', subject_id: metroStaff.id!, detail: { email: 'staff@metro-petroleum.test' } });
-  audit(metro, 'platform-admin', 'platform_admin.viewed_organisation', at(dayAgo(1), 10, 45),
+  audit(metro, 'demo-admin', 'platform_admin.viewed_organisation', at(dayAgo(1), 10, 45),
     { subject_type: 'org', subject_id: metro.org.id! });
 
   const united = orgs.find((o) => o.key === 'united')!;
-  audit(united, 'platform-admin', 'platform_admin.archived_organisation', at(dayAgo(45), 17, 0),
+  audit(united, 'demo-admin', 'platform_admin.archived_organisation', at(dayAgo(45), 17, 0),
     { subject_type: 'org', subject_id: united.org.id! });
-  audit(united, 'platform-admin', 'platform_admin.restored_organisation', at(dayAgo(43), 9, 30),
+  audit(united, 'demo-admin', 'platform_admin.restored_organisation', at(dayAgo(43), 9, 30),
     { subject_type: 'org', subject_id: united.org.id! });
 
   for (const plan of orgs.filter((o) => o.archive)) {

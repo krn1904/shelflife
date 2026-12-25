@@ -38,9 +38,9 @@ const SERVICE_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SECRET_KEY;
 if (!URL_) throw new Error('NEXT_PUBLIC_SUPABASE_URL is not set in .env.local');
 if (!SERVICE_KEY) throw new Error('Set SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY) in .env.local');
-// Platform admins reach every organisation, so their password is never in the repository.
+// The platform admin reaches every organisation, so its password is never in the repository.
 const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD;
-if (!ADMIN_PASSWORD) throw new Error('Set SEED_ADMIN_PASSWORD in .env.local: the password for the two platform admin logins');
+if (!ADMIN_PASSWORD) throw new Error('Set SEED_ADMIN_PASSWORD in .env.local: the password for the platform admin login');
 
 const admin = createClient<Database>(
   URL_,

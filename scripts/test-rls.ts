@@ -1418,7 +1418,7 @@ async function main() {
 
   console.log('\norganisation lifecycle:');
   {
-    const platform = await signIn('admin@shelflife.test', ADMIN_PASSWORD);
+    const platform = await signIn('admin@demo.shelflife.app', ADMIN_PASSWORD);
     const { data: { user: otherUser } } = await other.auth.getUser();
     const { data: { user: platformUser } } = await platform.auth.getUser();
     const { data: visible } = await platform.from('orgs').select('id, status');
