@@ -3,7 +3,8 @@
 ## Overview
 
 ShelfLife is a multi-tenant back-of-house operations system for convenience retail. Each customer
-company is an **organisation** with one or more sites. ShelfLife records what arrives from
+company is an **organisation** with one or more sites, whatever brands those sites carry: an owner
+with a Metro and a United runs both as sites of one organisation. ShelfLife records what arrives from
 suppliers, tracks expiry dates on the stock that needs it, and surfaces a daily action list so
 product is pulled or marked down before it becomes a write-off.
 
@@ -156,6 +157,11 @@ of every staff page until each person taps **Got it**, and the manager sees who 
 Each staff member can reply in a private thread under that note; the manager or owner answers
 there, and other staff never see it. A reply stays new until that person opens Messages.
 
+Staff see messages from the day they joined their site. When someone is transferred back to a site
+they worked at before, whoever moves them chooses: share its earlier messages (every past note and
+their own conversations, already read) or a fresh start. A conversation the staff member can't
+see is closed, and the manager is told why.
+
 How early an item is mentioned depends on its **shelf life when it arrived**, because a 14-day
 smoothie and an 8-month bag of chips need very different warnings. Each batch is put in a group
 once, from its expiry date minus the day it arrived, and stays there:
@@ -227,8 +233,8 @@ platform admin page has the same button.
 Four roles, enforced at the database level so organisation isolation does not depend on UI correctness:
 
 - **`platform_admin`** — across organisations; provision, archive and restore organisations; support access is audit-logged
-- **`owner`** — every site in their organisation; analytics, and adding or removing staff and managers
-- **`manager`** — one site; deliveries, expiry board, waste, product settings, reminder settings, messages to staff, adding or removing staff
+- **`owner`** — every site in their organisation; analytics, and adding, transferring or removing staff and managers
+- **`manager`** — one site; deliveries, expiry board, waste, product settings, reminder settings, messages to staff, adding, transferring or removing staff
 - **`staff`** — one site, phone only; receive, action list, expiry board, waste, rotation checks, the manager's messages
 
 ---
