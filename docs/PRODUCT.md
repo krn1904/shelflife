@@ -3,7 +3,8 @@
 ## Overview
 
 ShelfLife is a multi-tenant back-of-house operations system for convenience retail. Each customer
-company is an **organisation** with one or more sites. ShelfLife records what arrives from
+company is an **organisation** with one or more sites, whatever brands those sites carry: an owner
+with a Metro and a United runs both as sites of one organisation. ShelfLife records what arrives from
 suppliers, tracks expiry dates on the stock that needs it, and surfaces a daily action list so
 product is pulled or marked down before it becomes a write-off.
 
