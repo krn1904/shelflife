@@ -495,8 +495,9 @@ threads under them), and `site_work_history` (which sites each person has
 worked at). (`push_subscriptions` was dropped in
 `20261005000001` when reminders moved in-app.)
 
-`memberships` is `unique (user_id, org_id)`: one membership per person per organisation, so staff
-and managers have one site and moving someone changes its `site_id`. `can_manage_site(org)`
+`memberships` is `unique (user_id)`: one membership per person, so everyone is in one organisation,
+and staff and managers have one site in it. Moving someone to another site changes its `site_id`;
+only the platform admin can transfer them to another organisation, which replaces the membership. `can_manage_site(org)`
 relies on this, because it checks the role across the organisation rather than at one site.
 
 Tracking mode is resolved from the catalogue default plus the optional per-site override via

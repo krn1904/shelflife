@@ -1,35 +1,11 @@
--- Staff work at one organisation at a time: the app shows them only one and has no way to switch.
--- On the table, so it holds for every way of adding someone or changing their role. An archived
--- organisation doesn't count, because nobody can work there.
-create or replace function public.keep_staff_in_one_organisation()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if tg_op = 'UPDATE' and new.role = old.role then
-    return new;
-  end if;
+-- One membership per person: everyone belongs to one organisation, and staff and managers to one
+-- site in it. Going to another organisation is a transfer. This fails, changing nothing, while
+-- anyone still has two memberships; which one they keep is settled by hand first.
+alter table public.memberships
+  drop constraint memberships_user_id_org_id_key;
 
-  if exists (
-    select 1
-    from public.memberships m
-    join public.orgs o on o.id = m.org_id
-    where m.user_id = new.user_id
-      and m.org_id <> new.org_id
-      and o.status = 'active'
-      and 'staff'::public.app_role in (m.role, new.role)
-  ) then
-    raise exception 'staff cannot be in two organisations' using errcode = 'exclusion_violation';
-  end if;
-  return new;
-end;
-$$;
-
-create trigger memberships_keep_staff_in_one_organisation
-  before insert or update on public.memberships
-  for each row execute function public.keep_staff_in_one_organisation();
+alter table public.memberships
+  add constraint memberships_user_id_key unique (user_id);
 
 -- The platform admin moves someone here from another organisation. Leaving and joining happen
 -- together or not at all, so a failed add never leaves them in neither.

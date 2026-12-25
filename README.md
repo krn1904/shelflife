@@ -248,8 +248,8 @@ The platform-admin portal creates each organisation with its first site and owne
 Archiving an organisation preserves its users and operational history while blocking member
 access and pausing expiry processing and notifications. Platform admins can continue to inspect
 and restore it. The UI never permanently deletes an organisation.
-When the platform admin adds someone who already belongs to another organisation, a pop-up asks
-whether to add them to both or transfer them. Staff can only be transferred.
+A person belongs to one organisation at a time. When the platform admin adds someone who is
+already in another one, a pop-up offers to transfer them.
 
 From then on the organisation runs its own people under **Site → People** (owners also reach it
 from **Group → People**): an **owner** adds or removes staff and managers at any of their sites,

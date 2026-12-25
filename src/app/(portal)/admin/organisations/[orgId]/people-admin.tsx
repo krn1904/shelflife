@@ -70,7 +70,7 @@ export function PeopleAdmin({
         )}
       </ul>
 
-      <AddPerson orgId={orgId} sites={sites} />
+      <AddPersonForm orgId={orgId} sites={sites} />
     </div>
   );
 }
@@ -175,117 +175,102 @@ function ResetPasswordForm({ person }: { person: Person }) {
   );
 }
 
-type AddPersonAction = {
-  state: PersonFormState;
-  formAction: (formData: FormData) => void;
-  pending: boolean;
-};
-
-function AddPerson({ orgId, sites }: { orgId: string; sites: SiteOption[] }) {
+function AddPersonForm({ orgId, sites }: { orgId: string; sites: SiteOption[] }) {
   const [state, formAction, pending] = useActionState<PersonFormState, FormData>(addPerson, {
     status: 'idle',
   });
+  const [role, setRole] = useState<AppRole>('staff');
+  const needsSite = SITE_ROLES.includes(role);
 
   return (
     <>
-      <AddPersonForm orgId={orgId} sites={sites} state={state} formAction={formAction} pending={pending} />
-      {state.status === 'choose' && (
-        <OtherOrganisationDialog state={state} formAction={formAction} pending={pending} />
+      <form action={formAction} className="rounded-xl border border-line bg-surface-2 p-4">
+        <h3 className="text-sm font-semibold">Add a person</h3>
+        <p className="mt-1 text-xs text-muted">
+          Creates a login if the email is new, or links an existing account to this organisation.
+          Someone who belongs to another organisation can be transferred here.
+        </p>
+        <input type="hidden" name="org_id" value={orgId} />
+
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="full_name" className="block text-sm font-medium">Name</label>
+            <input id="full_name" name="full_name" required className="field mt-1" />
+          </div>
+          <div>
+            <label htmlFor="email" className="block text-sm font-medium">Email</label>
+            <input id="email" name="email" type="email" required className="field mt-1" />
+          </div>
+          <div>
+            <label htmlFor="role" className="block text-sm font-medium">Role</label>
+            <select
+              id="role"
+              name="role"
+              value={role}
+              onChange={(e) => setRole(e.target.value as AppRole)}
+              className="field mt-1"
+            >
+              {ROLES.map((r) => (
+                <option key={r} value={r}>{ROLE_LABEL[r]}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="site_id" className="block text-sm font-medium">Site</label>
+            <select id="site_id" name="site_id" disabled={!needsSite} className="field mt-1">
+              <option value="">{needsSite ? 'Choose a site…' : 'All sites (org-wide role)'}</option>
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {state.status === 'error' && (
+          <p className="mt-3 alert alert-critical">
+            {state.message}
+          </p>
+        )}
+        {state.status === 'created' && (
+          <p className="mt-3 alert alert-good">
+            Added <strong>{state.email}</strong>. Temporary password (shown once):{' '}
+            <code className="rounded bg-surface px-1 font-mono text-ink">{state.tempPassword}</code> — share it
+            and have them reset it.
+          </p>
+        )}
+        {state.status === 'linked' && (
+          <p className="mt-3 alert alert-good">
+            Linked existing account <strong>{state.email}</strong> to this organisation. Their password is unchanged.
+          </p>
+        )}
+        {state.status === 'transferred' && (
+          <p className="mt-3 alert alert-good">
+            Transferred <strong>{state.email}</strong> here from {state.fromOrg}. Their password is unchanged.
+          </p>
+        )}
+
+        <button type="submit" disabled={pending} className="btn btn-primary mt-4">
+          {pending ? 'Adding…' : 'Add person'}
+        </button>
+      </form>
+      {state.status === 'elsewhere' && (
+        <TransferDialog state={state} formAction={formAction} pending={pending} />
       )}
     </>
   );
 }
 
-function AddPersonForm({
-  orgId,
-  sites,
+function TransferDialog({
   state,
   formAction,
   pending,
-}: AddPersonAction & { orgId: string; sites: SiteOption[] }) {
-  const [role, setRole] = useState<AppRole>('staff');
-  const needsSite = SITE_ROLES.includes(role);
-
-  return (
-    <form action={formAction} className="rounded-xl border border-line bg-surface-2 p-4">
-      <h3 className="text-sm font-semibold">Add a person</h3>
-      <p className="mt-1 text-xs text-muted">
-        Creates a login if the email is new, or links an existing account to this organisation.
-        If they already belong to another organisation, you choose what happens there.
-      </p>
-      <input type="hidden" name="org_id" value={orgId} />
-
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <div>
-          <label htmlFor="full_name" className="block text-sm font-medium">Name</label>
-          <input id="full_name" name="full_name" required className="field mt-1" />
-        </div>
-        <div>
-          <label htmlFor="email" className="block text-sm font-medium">Email</label>
-          <input id="email" name="email" type="email" required className="field mt-1" />
-        </div>
-        <div>
-          <label htmlFor="role" className="block text-sm font-medium">Role</label>
-          <select
-            id="role"
-            name="role"
-            value={role}
-            onChange={(e) => setRole(e.target.value as AppRole)}
-            className="field mt-1"
-          >
-            {ROLES.map((r) => (
-              <option key={r} value={r}>{ROLE_LABEL[r]}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="site_id" className="block text-sm font-medium">Site</label>
-          <select id="site_id" name="site_id" disabled={!needsSite} className="field mt-1">
-            <option value="">{needsSite ? 'Choose a site…' : 'All sites (org-wide role)'}</option>
-            {sites.map((s) => (
-              <option key={s.id} value={s.id}>{s.name}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {state.status === 'error' && (
-        <p className="mt-3 alert alert-critical">
-          {state.message}
-        </p>
-      )}
-      {state.status === 'created' && (
-        <p className="mt-3 alert alert-good">
-          Added <strong>{state.email}</strong>. Temporary password (shown once):{' '}
-          <code className="rounded bg-surface px-1 font-mono text-ink">{state.tempPassword}</code> — share it
-          and have them reset it.
-        </p>
-      )}
-      {state.status === 'linked' && (
-        <p className="mt-3 alert alert-good">
-          Linked existing account <strong>{state.email}</strong> to this organisation. Their password is unchanged.
-        </p>
-      )}
-      {state.status === 'transferred' && (
-        <p className="mt-3 alert alert-good">
-          Transferred <strong>{state.email}</strong> here from {state.fromOrg}. Their password is unchanged.
-        </p>
-      )}
-
-      <button type="submit" disabled={pending} className="btn btn-primary mt-4">
-        {pending ? 'Adding…' : 'Add person'}
-      </button>
-    </form>
-  );
-}
-
-function OtherOrganisationDialog({
-  state,
-  formAction,
-  pending,
-}: AddPersonAction & { state: { status: 'choose' } }) {
+}: {
+  state: Extract<PersonFormState, { status: 'elsewhere' }>;
+  formAction: (formData: FormData) => void;
+  pending: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { person, elsewhere, canAddToBoth } = state;
+  const { person, current } = state;
 
   // Each answer from the server is a new state, so asking again reopens a cancelled dialog.
   useEffect(() => dialog.current?.showModal(), [state]);
@@ -293,22 +278,17 @@ function OtherOrganisationDialog({
   return (
     <dialog
       ref={dialog}
-      aria-labelledby="other-organisation-title"
+      aria-labelledby="transfer-title"
       className="card m-auto w-[calc(100%-2rem)] max-w-md p-5 text-ink backdrop:bg-black/50"
     >
-      <h3 id="other-organisation-title" className="font-semibold">Already in another organisation</h3>
-      <p className="mt-2 text-sm"><strong>{person.email}</strong> belongs to:</p>
-      <ul className="mt-1 list-disc pl-5 text-sm">
-        {elsewhere.map((m) => (
-          <li key={m.membershipId}>
-            {m.orgName} · {ROLE_LABEL[m.role]}{m.archived && ' (archived, so they can’t be transferred)'}
-          </li>
-        ))}
-      </ul>
-      <p className="mt-3 text-sm text-muted">
-        {canAddToBoth
-          ? 'Add them here and keep their access there, or transfer them: they lose access there and start fresh here.'
-          : 'Staff can’t work in two organisations at once. If you transfer them, they lose access there and start fresh here.'}
+      <h3 id="transfer-title" className="font-semibold">Already in another organisation</h3>
+      <p className="mt-2 text-sm">
+        <strong>{person.email}</strong> belongs to {current.orgName} ({ROLE_LABEL[current.role]}).
+      </p>
+      <p className="mt-2 text-sm text-muted">
+        {current.archived
+          ? 'That organisation is archived. Restore it first if you want to transfer them.'
+          : 'A person can only be in one organisation. If you transfer them, they lose access there and start fresh here.'}
       </p>
 
       <form action={formAction} className="mt-4 flex flex-col gap-2">
@@ -317,23 +297,12 @@ function OtherOrganisationDialog({
         <input type="hidden" name="full_name" value={person.full_name} />
         <input type="hidden" name="role" value={person.role} />
         <input type="hidden" name="site_id" value={person.site_id ?? ''} />
-        {canAddToBoth && (
-          <button type="submit" name="choice" value="both" disabled={pending} className="btn btn-primary">
-            {elsewhere.length === 1 ? 'Add to both organisations' : 'Add here and keep the others'}
+        <input type="hidden" name="transfer_from" value={current.id} />
+        {!current.archived && (
+          <button type="submit" disabled={pending} className="btn btn-primary">
+            {pending ? 'Transferring…' : `Transfer from ${current.orgName}`}
           </button>
         )}
-        {elsewhere.filter((m) => !m.archived).map((m) => (
-          <button
-            key={m.membershipId}
-            type="submit"
-            name="choice"
-            value={m.membershipId}
-            disabled={pending}
-            className="btn btn-outline"
-          >
-            Transfer from {m.orgName}
-          </button>
-        ))}
         <button type="button" disabled={pending} onClick={() => dialog.current?.close()} className="btn btn-ghost">
           Cancel
         </button>

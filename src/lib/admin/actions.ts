@@ -145,10 +145,10 @@ export async function createOrganisation(
     const cleanup = createdUser ? await admin.auth.admin.deleteUser(userId) : null;
     return {
       status: 'error',
-      message: `${provisionError?.code === '23505'
+      message: `${provisionError?.message.includes('memberships_user_id_key')
+        ? 'That person already belongs to an organisation. Use another email for the owner.'
+        : provisionError?.code === '23505'
         ? 'That organisation slug is already in use.'
-        : provisionError?.code === '23P01'
-        ? 'That person is on staff at another organisation, so they can’t own this one too.'
         : `Could not create the organisation (${provisionError?.code ?? 'unknown'}).`
       }${cleanup?.error ? ` The unused owner account also needs manual cleanup: ${cleanup.error.message}` : ''}`,
     };
@@ -288,14 +288,9 @@ export type PersonFormState =
   | { status: 'created'; email: string; tempPassword: string }
   | { status: 'linked'; email: string }
   | { status: 'transferred'; email: string; fromOrg: string }
-  | { status: 'choose'; person: z.infer<typeof NewPerson>; elsewhere: OtherMembership[]; canAddToBoth: boolean };
+  | { status: 'elsewhere'; person: z.infer<typeof NewPerson>; current: CurrentMembership };
 
-export type OtherMembership = {
-  membershipId: string;
-  orgName: string;
-  role: AppRole;
-  archived: boolean;
-};
+type CurrentMembership = { id: string; orgName: string; role: AppRole; archived: boolean };
 
 const NewPerson = z.object({
   org_id: z.string().uuid(),
@@ -304,9 +299,6 @@ const NewPerson = z.object({
   role,
   site_id: z.union([z.null(), z.string().uuid()]),
 });
-
-// The answer to the pop-up: 'both', or the id of the membership to transfer from.
-const Choice = z.union([z.null(), z.literal('both'), z.string().uuid()]);
 
 /**
  * Resolves the site_id a role is allowed to carry. Site roles must name a real site in
@@ -343,8 +335,8 @@ async function findUserByEmail(
 }
 
 /**
- * Adds someone to the organisation. When their login already belongs to another one, the first
- * call changes nothing and returns 'choose'; the pop-up posts the same details back with a choice.
+ * Adds someone to the organisation. When they already belong to another one, the first call
+ * changes nothing and returns 'elsewhere'; the pop-up posts the same details back to transfer them.
  */
 export async function addPerson(_prev: PersonFormState, formData: FormData): Promise<PersonFormState> {
   const { admin, user } = await requireAdmin();
@@ -358,8 +350,6 @@ export async function addPerson(_prev: PersonFormState, formData: FormData): Pro
   });
   if (!parsed.success) return { status: 'error', message: firstIssue(parsed.error) };
   const { org_id, email, full_name } = parsed.data;
-  const choice = Choice.safeParse(blank(formData.get('choice')));
-  if (!choice.success) return { status: 'error', message: 'That choice was not valid.' };
 
   if (!(await isActiveOrganisation(admin, org_id))) {
     return { status: 'error', message: 'That organisation is archived or no longer exists.' };
@@ -385,37 +375,29 @@ export async function addPerson(_prev: PersonFormState, formData: FormData): Pro
     if (!userId) return { status: 'error', message: `Could not create the account: ${created.error.message}` };
   }
 
-  let transferFrom: OtherMembership | undefined;
-  if (!isNew) {
-    const { data: memberships, error: membershipsError } = await admin
-      .from('memberships')
-      .select('id, org_id, role, orgs(name, status)')
-      .eq('user_id', userId!);
-    if (membershipsError) {
-      return { status: 'error', message: `Could not check their other organisations (${membershipsError.code}).` };
-    }
-
-    // Someone already in this organisation has nothing to choose: the add below says so.
-    const alreadyHere = memberships.some((m) => m.org_id === org_id);
-    const elsewhere = memberships.map((m) => ({
-      membershipId: m.id,
-      orgName: m.orgs.name,
-      role: m.role,
-      archived: m.orgs.status === 'archived',
-    }));
-    if (!alreadyHere && elsewhere.length > 0 && !choice.data) {
-      // Staff work at one organisation at a time, whether they are staff here or there.
-      const canAddToBoth = !elsewhere.some((m) =>
-        !m.archived && (m.role === 'staff' || parsed.data.role === 'staff'));
-      return { status: 'choose', person: parsed.data, elsewhere, canAddToBoth };
-    }
-
-    if (choice.data && choice.data !== 'both') {
-      transferFrom = elsewhere.find((m) => m.membershipId === choice.data);
-      if (!transferFrom) {
-        return { status: 'error', message: 'They are no longer in that organisation. Add them again.' };
-      }
-    }
+  const { data: current, error: currentError } = await admin
+    .from('memberships')
+    .select('id, org_id, role, orgs(name, status)')
+    .eq('user_id', userId!)
+    .maybeSingle();
+  if (currentError) {
+    return { status: 'error', message: `Could not check their current organisation (${currentError.code}).` };
+  }
+  if (current?.org_id === org_id) {
+    return { status: 'error', message: 'That person is already in this organisation. To move them, change their site or role in the list.' };
+  }
+  // Asks again if they have moved since the pop-up opened.
+  if (current && current.id !== formData.get('transfer_from')) {
+    return {
+      status: 'elsewhere',
+      person: parsed.data,
+      current: {
+        id: current.id,
+        orgName: current.orgs.name,
+        role: current.role,
+        archived: current.orgs.status === 'archived',
+      },
+    };
   }
 
   const membership = {
@@ -424,28 +406,25 @@ export async function addPerson(_prev: PersonFormState, formData: FormData): Pro
     p_role: parsed.data.role,
     p_email: email,
   };
-  const { error } = transferFrom
-    ? await user.rpc('transfer_organisation_member', { ...membership, p_membership_id: transferFrom.membershipId })
+  const { error } = current
+    ? await user.rpc('transfer_organisation_member', { ...membership, p_membership_id: current.id })
     : await user.rpc('add_organisation_member', { ...membership, p_user_id: userId! });
 
   if (error) {
     if (isNew && userId) await admin.auth.admin.deleteUser(userId);
-    // unique (user_id, org_id): one membership per person, so a move is an update, not an add.
+    // unique (user_id): someone else added them between the check above and here.
     if (error.code === '23505') {
-      return { status: 'error', message: 'That person is already in this organisation. To move them, change their site or role in the list.' };
-    }
-    if (error.code === '23P01') {
-      return { status: 'error', message: 'Staff can’t work in two organisations at once. Remove them from the others first.' };
+      return { status: 'error', message: 'That person was just added to an organisation. Try again.' };
     }
     // Leaving the organisation that makes you a platform admin takes away the right to add.
-    if (transferFrom && error.code === '42501') {
-      return { status: 'error', message: `You can’t transfer yourself out of ${transferFrom.orgName}, because your platform admin access comes from it.` };
+    if (current && error.code === '42501') {
+      return { status: 'error', message: `You can’t transfer yourself out of ${current.orgs.name}, because your platform admin access comes from it.` };
     }
     return { status: 'error', message: `Could not add the membership (${error.code ?? 'unknown'}).` };
   }
 
   revalidateOrganisation(org_id);
-  if (transferFrom) return { status: 'transferred', email, fromOrg: transferFrom.orgName };
+  if (current) return { status: 'transferred', email, fromOrg: current.orgs.name };
   return isNew
     ? { status: 'created', email, tempPassword: password }
     : { status: 'linked', email };
