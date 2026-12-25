@@ -113,3 +113,34 @@ export async function removeSiteMember(formData: FormData): Promise<void> {
   await supabase.rpc('remove_site_member', { p_membership_id: id.data });
   refresh();
 }
+
+export type TransferState = { status: 'idle' } | { status: 'error'; message: string };
+
+const Transfer = z.object({
+  membership_id: z.string().uuid(),
+  site_id: z.string().uuid({ message: 'Choose a site.' }),
+});
+
+/**
+ * Moves someone to another site in the organisation, straight away. transfer_site_member()
+ * decides who may move whom and where; on success the person leaves this site's list.
+ */
+export async function transferSiteMember(_prev: TransferState, formData: FormData): Promise<TransferState> {
+  await requireRole('manager');
+  const parsed = Transfer.safeParse({
+    membership_id: String(formData.get('membership_id') ?? ''),
+    site_id: String(formData.get('site_id') ?? ''),
+  });
+  if (!parsed.success) return { status: 'error', message: parsed.error.issues[0]?.message ?? 'That did not look right.' };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc('transfer_site_member', {
+    p_membership_id: parsed.data.membership_id,
+    p_site_id: parsed.data.site_id,
+    p_share_history: formData.get('share_history') === 'on',
+  });
+  if (error) return { status: 'error', message: `Could not transfer them (${error.code ?? 'unknown'}).` };
+
+  refresh();
+  return { status: 'idle' };
+}

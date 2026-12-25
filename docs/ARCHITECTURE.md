@@ -20,8 +20,8 @@ Browser / PWA ──▶ Next.js (App Router)         Supabase
 
 Everything server-side runs **as the signed-in user**, so Postgres Row-Level Security is the
 real access-control boundary. Only the expiry-engine Edge Function (on a cron) and a few server-only paths
-— platform-admin actions and adding people, which must create logins — use the service key
-and bypass RLS, and those authorise the caller first.
+— platform-admin actions, and adding, listing or choosing where to transfer people — use the
+service key and bypass RLS, and those authorise the caller first.
 
 ---
 
@@ -45,7 +45,8 @@ src/
     expiry/                    the engine's rules (re-exported from _shared), reminder text,
                                Today wording, board columns + the board's windowed loader
     messages/                  manager → staff site messages: validation, read summaries, loaders, actions
-    people/                    owner/manager staff management: who may manage whom (rules.ts), actions, loader
+    people/                    owner/manager staff management: who may manage whom (rules.ts), add,
+                               transfer and remove actions, loader
     offline/                   Dexie outbox + framework-free queue semantics
     products/                  tracking-mode resolution, product mutations
     analytics/                 waste/rollup aggregation for the dashboards
@@ -73,7 +74,7 @@ make here:
 |---|---|---|---|
 | `createClient()` | [server.ts](../src/lib/supabase/server.ts) | the signed-in user (RLS) | Server Components, Server Actions, Route Handlers — almost everything |
 | browser client | [client.ts](../src/lib/supabase/client.ts) | the signed-in user (RLS) | Client Components (interactive reads) |
-| admin client | [admin.ts](../src/lib/supabase/admin.ts) | service key (**bypasses RLS**) | Server-only: platform-admin actions, and adding or listing people (`src/lib/people`), which need logins created or read |
+| admin client | [admin.ts](../src/lib/supabase/admin.ts) | service key (**bypasses RLS**) | Server-only: platform-admin actions, and adding, listing or choosing where to transfer people (`src/lib/people`), which need logins, past sites or other sites' names |
 
 Credentials are resolved once in [env.ts](../src/lib/supabase/env.ts), which accepts both the
 pre-2025 (`ANON` / `SERVICE_ROLE`) and post-2025 (`PUBLISHABLE` / `SECRET`) Supabase key names
@@ -227,8 +228,15 @@ locks the organisation and requires it active, refuses a login with a membership
 organisation, and writes the `member.added` audit row itself (`write_audit` only accepts
 `platform_admin.*`). If it refuses, the just-created login is deleted. `remove_site_member()`
 applies the same rule, never to the caller's own membership or an organisation-wide one, and
-leaves the login. The People list reads memberships as the user (RLS) and looks up emails with
-the service key only for those ids.
+leaves the login. The People list reads memberships as the user (RLS), then uses the service key
+to look up those people's emails and past sites, and the names of the organisation's other sites
+for the Transfer list.
+
+`transfer_site_member()` moves someone to another site of the same organisation, for the same
+callers as `remove_site_member()`, audited as `member.transferred`. A trigger records every site a
+person joins in `site_work_history` (no policies, server only), so the form can ask about sharing
+history only when they are going back, and the function refuses it otherwise. The platform admin's
+Site dropdown uses the same function when the role stays the same.
 
 **Reminders are in-app, per account.** There is no morning job and no Web Push. The staff and
 manager home screens read what is due today through `loadReminders()`
@@ -251,8 +259,11 @@ timer, so an idle, visible tab does no work.
 polling, no realtime subscription. A manager inserts a `site_messages` row for their site; staff
 acknowledge with a `site_message_reads` row (primary key `(message_id, user_id)`, written with
 `ignoreDuplicates` so a double tap needs no update permission). Staff get only messages sent since
-their membership at the site was created (`memberships.created_at`, `sentSince()`), and
-`readSummary()` leaves later joiners out of each message's count. Under each note, that staff
+they joined the site (`memberships.site_joined_at`, reset by a trigger whenever `site_id` changes),
+or all of them if its history was shared when they were transferred back
+(`memberships.history_shared`). RLS decides this in `staff_sees_site_from()`; the app applies the
+same rule, and treats anything from before they joined as already read. `readSummary()` leaves
+later joiners out of each message's count. Under each note, that staff
 member has a private thread with the site's manager and owner (`site_message_replies`); other
 staff never see it. `unreadReplies()` is what the reader hasn't opened, from
 `site_message_thread_reads`. Opening Messages calls `markThreadsSeen()` up to the newest reply
@@ -262,11 +273,12 @@ request on plain ids, so the portal layout (unread notes and a new-reply link ab
 [message-notices.tsx](../src/components/message-notices.tsx)) and the Shift and Messages pages
 share one read. The actions call `refresh()` from `next/cache`, which re-renders the layout too,
 so a note leaves the screen as soon as it is acknowledged. Notes render inline at the top of the
-page, never floating, so they don't cover the reminder pop-up or the bottom tabs. RLS: everyone at
-the site reads messages; only `can_manage_site` at that site inserts (as themselves, `sent_by =
-auth.uid()`) or deletes; there is no update. A reader sees only their own read rows; the site's
+page, never floating, so they don't cover the reminder pop-up or the bottom tabs. RLS: the
+site's manager and owner read every message, its staff those they can see (above); only
+`can_manage_site` at that site inserts (as themselves, `sent_by = auth.uid()`) or deletes; there is no update. A reader sees only their own read rows; the site's
 manager or owner sees all of them. Replies are insert-only, written as yourself, and only in a
-thread that belongs to someone on staff at the site. `require_active_org_write` stops an archived
+thread its staff member can still see. The manager's page asks `threadClosed()` the same question
+and shows why instead of a reply box. `require_active_org_write` stops an archived
 organisation sending.
 
 ---
@@ -466,8 +478,8 @@ the flag unset anywhere real.
 
 ## Data model
 
-18 tables, all with `org_id` + RLS, created across the migrations. The schema calls a customer
-organisation an `org`; “tenant” appears only where describing the standard multi-tenant
+22 tables, all with RLS and most with `org_id`, created across the migrations. The schema calls
+a customer organisation an `org`; “tenant” appears only where describing the standard multi-tenant
 architecture:
 
 `orgs`, `sites`, `profiles`, `memberships`, `suppliers` (optional ABN, unique per organisation),
@@ -480,13 +492,15 @@ makes v2 reconciliation need no migration; `unit_cost` is the unit price read of
 the reader is certain of it; `staff_qty_*` / `corrected_*` record a manager's correction), `stock_batches` (`checked_at` / `marked_down_at` record staff
 answers), `reminder_settings` (one row per site that changed the defaults), `expiry_actions`, `rotation_checks`,
 `waste_events`, `job_runs`, `audit_log`, `site_messages` and `site_message_reads` (manager notes to
-staff and who has read them). (`push_subscriptions` was dropped in
+staff and who has read them), `site_message_replies` and `site_message_thread_reads` (the private
+threads under them), and `site_work_history` (which sites each person has
+worked at). (`push_subscriptions` was dropped in
 `20261005000001` when reminders moved in-app.)
 
-`memberships` is `unique nulls not distinct (user_id, org_id, site_id)`. Organisation-wide
-roles (owner, platform admin) store `site_id = null`, and a plain unique constraint lets NULLs
-repeat, so those rows could be duplicated and `onConflict: 'user_id,org_id,site_id'` upserts
-never matched them.
+`memberships` is `unique (user_id)`: one membership per person, so everyone is in one organisation,
+and staff and managers have one site in it. Moving someone to another site changes its `site_id`;
+only the platform admin can transfer them to another organisation, which replaces the membership. `can_manage_site(org)`
+relies on this, because it checks the role across the organisation rather than at one site.
 
 Tracking mode is resolved from the catalogue default plus the optional per-site override via
 `effectiveTrackingMode(...)` in `products/tracking.ts` — the engine uses the same function so app
@@ -498,7 +512,7 @@ and cron agree on what counts as `rotation`.
 
 | Command | Needs a DB? | Covers |
 |---|---|---|
-| `npm test` | no | pure logic — GTIN check digits, tracking resolution, reminder plans and settings, Today card wording, expiry board columns, reminder text and who sees it, site message validation and read summaries, who may add or remove whom, intake proposal, outbox queue and sync single-flight, barcode camera release on stop, docket parsing (incl. the real Bega table and unit prices), OCR contrast range, supplier recognition and upkeep (old-name aliases, look-alikes), intake rules (`plan.ts`: linking, closing, screen payload, docket unit cost), line-by-line intake navigation (`walk.ts`), theme cookie parsing |
+| `npm test` | no | pure logic — GTIN check digits, tracking resolution, reminder plans and settings, Today card wording, expiry board columns, reminder text and who sees it, site message validation and read summaries, who may add, transfer or remove whom, intake proposal, outbox queue and sync single-flight, barcode camera release on stop, docket parsing (incl. the real Bega table and unit prices), OCR contrast range, supplier recognition and upkeep (old-name aliases, look-alikes), intake rules (`plan.ts`: linking, closing, screen payload, docket unit cost), line-by-line intake navigation (`walk.ts`), theme cookie parsing |
 | `npm run test:rls` | **yes** (seeded) | cross-organisation isolation — the release gate |
 | `npx tsc --noEmit` | no | strict types |
 | `npm run build` | no | production build |

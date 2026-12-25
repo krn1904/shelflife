@@ -153,7 +153,7 @@ test('the RLS suite finds the organisations it expects', () => {
   const staff = world.users.find((u) => u.email === 'staff@metro-petroleum.test')!;
   assert.equal(world.orgs.flatMap((o) => o.memberships).filter((m) => m.user_id === staff.key).length, 1);
   assert.ok(world.orgs.some((o) => o.org.slug === 'united-petroleum' && !o.archive));
-  for (const email of ['admin@shelflife.test', 'owner@metro-petroleum.test', 'owner@united-petroleum.test']) {
+  for (const email of ['admin@demo.shelflife.app', 'owner@metro-petroleum.test', 'owner@united-petroleum.test']) {
     assert.ok(world.users.some((u) => u.email === email), email);
   }
 });

@@ -6,11 +6,15 @@ import {
   groupThreads,
   messagesShownTo,
   readSummary,
+  readUpTo,
+  sentSince,
+  threadClosed,
   unreadMessages,
   unreadReplies,
   type ReadSummary,
   type Recipient,
   type Reply,
+  type StaffAccess,
 } from './messages';
 
 /** How many recent messages the lists show. Older ones are still in the table, just not listed. */
@@ -117,21 +121,22 @@ export type StaffMessages = {
 /**
  * A staff member's messages at their site, newest first, each marked read or not, with their
  * own thread: only those sent since they joined the site, so a new starter doesn't inherit a
- * year of old notes. Null for anyone who doesn't receive messages, before querying anything.
+ * year of old notes. If the site's history was shared with them, the earlier ones too, already
+ * read. Null for anyone who doesn't receive messages, before querying anything.
  */
 export async function loadStaffMessages(session: Session): Promise<StaffMessages | null> {
   if (!messagesShownTo(session.primaryRole)) return null;
   const site = activeSite(session);
   if (!site) return null;
 
-  const { messages, readIds, replies, opened, names } = await staffMessagesAt(session.userId, site.id, site.orgId);
+  const { messages, readIds, joinedAt, replies, opened, names } = await staffMessagesAt(session.userId, site.id, site.orgId);
   const read = new Set(readIds);
 
   const withThreads: StaffMessage[] = messages.map((message) => {
     const thread = replies
       .filter((reply) => reply.messageId === message.id)
       .map((reply) => withAuthor(reply, names));
-    const lastReadAt = opened.get(threadKey(message.id, session.userId)) ?? null;
+    const lastReadAt = readUpTo(opened.get(threadKey(message.id, session.userId)), joinedAt);
     return {
       ...message,
       read: read.has(message.id),
@@ -154,24 +159,28 @@ const staffMessagesAt = cache(async (userId: string, siteId: string, orgId: stri
   const nothing = {
     messages: [] as SiteMessage[],
     readIds: [] as string[],
+    joinedAt: '',
     replies: [] as (Reply & { messageId: string })[],
     opened: new Map<string, string>(),
     names: new Map<string, string>(),
   };
 
   // When they joined this site: their membership pinned to it, or (rarely) to every site.
+  // site_joined_at moves when someone is moved to another site; created_at doesn't. RLS
+  // applies the same rule, so this filter only keeps the query small.
   const { data: membership } = await supabase
     .from('memberships')
-    .select('created_at')
+    .select('site_joined_at, history_shared')
     .eq('user_id', userId)
     .eq('org_id', orgId)
     .or(`site_id.eq.${siteId},site_id.is.null`)
-    .order('created_at', { ascending: true })
+    .order('site_joined_at', { ascending: true })
     .limit(1)
     .maybeSingle();
   if (!membership) return nothing;
 
-  const messages = await recentMessages(siteId, membership.created_at);
+  const joinedAt = membership.site_joined_at;
+  const messages = await recentMessages(siteId, membership.history_shared ? undefined : joinedAt);
   if (messages.length === 0) return nothing;
 
   const messageIds = messages.map((m) => m.id);
@@ -182,7 +191,11 @@ const staffMessagesAt = cache(async (userId: string, siteId: string, orgId: stri
   ]);
   const names = await namesFor(supabase, replies.flatMap((r) => (r.authorId ? [r.authorId] : [])));
 
-  return { messages, readIds: (reads ?? []).map((r) => r.message_id), replies, opened, names };
+  // Shared history comes back as read, so returning isn't a pile of notes to acknowledge.
+  const earlier = messages.filter((m) => !sentSince(m.sentAt, joinedAt)).map((m) => m.id);
+  const readIds = [...(reads ?? []).map((r) => r.message_id), ...earlier];
+
+  return { messages, readIds, joinedAt, replies, opened, names };
 });
 
 // Managers and owners ------------------------------------------------------------------
@@ -198,10 +211,13 @@ export type SentThread = {
   unseen: ThreadReply[];
 };
 
+/** `closed` says why no more replies can be sent, or null while the thread is open. */
+export type SentThreadWithAccess = SentThread & { closed: ReturnType<typeof threadClosed> };
+
 export type SentMessage = SiteMessage & {
   reads: ReadSummary;
   /** One per staff member who replied, the latest conversation first. */
-  threads: SentThread[];
+  threads: SentThreadWithAccess[];
   /** New replies across all of this message's threads. */
   newReplies: number;
 };
@@ -253,7 +269,7 @@ export async function loadSentMessages(site: SessionSite, readerId: string): Pro
     // The site's staff: pinned to it, or (rarely) to every site in the organisation.
     supabase
       .from('memberships')
-      .select('user_id, created_at')
+      .select('user_id, site_joined_at, history_shared')
       .eq('org_id', site.orgId)
       .eq('role', 'staff')
       .or(`site_id.eq.${site.id},site_id.is.null`),
@@ -262,22 +278,27 @@ export async function loadSentMessages(site: SessionSite, readerId: string): Pro
   if (messages.length === 0) return [];
 
   // Earliest membership per person, in case they hold both a site and an organisation-wide one.
-  const joined = new Map<string, string>();
+  // The day they joined this site, not the organisation, so someone moved here isn't counted
+  // as due to read notes sent before they arrived.
+  const access = new Map<string, StaffAccess>();
   for (const m of staffRows ?? []) {
-    const seen = joined.get(m.user_id);
-    if (!seen || m.created_at < seen) joined.set(m.user_id, m.created_at);
+    const seen = access.get(m.user_id);
+    if (!seen || m.site_joined_at < seen.joinedAt) {
+      access.set(m.user_id, { joinedAt: m.site_joined_at, historyShared: m.history_shared });
+    }
   }
   const [names, { data: reads }] = await Promise.all([
-    namesFor(supabase, [...joined.keys()]),
+    namesFor(supabase, [...access.keys()]),
     supabase
       .from('site_message_reads')
       .select('message_id, user_id')
       .in('message_id', messages.map((m) => m.id)),
   ]);
-  const staff: Recipient[] = [...joined].map(([id, joinedAt]) => ({ userId: id, name: names.get(id) ?? 'Someone', joinedAt }));
+  const staff: Recipient[] = [...access].map(([id, { joinedAt }]) => ({ userId: id, name: names.get(id) ?? 'Someone', joinedAt }));
 
   return messages.map((m) => {
-    const threads = threadsByMessage.get(m.id) ?? [];
+    const threads = (threadsByMessage.get(m.id) ?? [])
+      .map((thread) => ({ ...thread, closed: threadClosed(m.sentAt, access.get(thread.staffId)) }));
     return {
       ...m,
       reads: readSummary(
