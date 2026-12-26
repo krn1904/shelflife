@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useState } from 'react';
-import { MESSAGE_MAX_LENGTH } from '@/lib/messages/messages';
+import { MESSAGE_MAX_LENGTH, NEW_MESSAGE_ID } from '@/lib/messages/messages';
 import { sendMessage, type SendMessageState } from '@/lib/messages/actions';
 
 /** Write and send a note to the site's staff. Clears itself once sent. */
@@ -25,6 +25,7 @@ export function MessageForm({ siteId, siteName }: { siteId: string; siteName: st
       <label className="block space-y-1">
         <span className="block text-sm font-medium">Message to everyone on staff at {siteName}</span>
         <textarea
+          id={NEW_MESSAGE_ID}
           name="body"
           rows={4}
           value={body}
