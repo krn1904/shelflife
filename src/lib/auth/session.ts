@@ -46,14 +46,16 @@ export function homePathFor(role: AppRole) {
 /**
  * Resolves the signed-in user and everything the UI needs to scope itself.
  *
- * Uses getUser(), not getSession(): getSession() trusts whatever is in the
- * cookie, while getUser() revalidates against the auth server. Returns null
+ * Uses getClaims(), not getSession(): getSession() trusts whatever is in the
+ * cookie, while getClaims() checks the token's signature. It does that here rather than
+ * calling the auth server on every page, as getUser() would. Returns null
  * rather than throwing so callers can decide between redirect and render.
  */
 export async function getSession(): Promise<Session | null> {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
+  const { data } = await supabase.auth.getClaims();
+  if (!data) return null;
+  const { sub: userId, email } = data.claims;
 
   // RLS scopes memberships to the user's ORG, not to the user — a staff member can
   // legitimately see their colleagues' rows. So this must filter by user_id explicitly:
@@ -62,9 +64,9 @@ export async function getSession(): Promise<Session | null> {
   const [{ data: memberships }, { data: sites }, { data: profile }] = await Promise.all([
     supabase.from('memberships')
       .select('org_id, site_id, role, orgs(name, slug)')
-      .eq('user_id', user.id),
+      .eq('user_id', userId),
     supabase.from('sites').select('id, name, org_id, timezone'),
-    supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle(),
+    supabase.from('profiles').select('full_name').eq('id', userId).maybeSingle(),
   ]);
 
   const rows: SessionMembership[] = (memberships ?? []).map((m) => ({
@@ -83,8 +85,8 @@ export async function getSession(): Promise<Session | null> {
   );
 
   return {
-    userId: user.id,
-    email: user.email ?? '',
+    userId,
+    email: email ?? '',
     fullName: profile?.full_name ?? null,
     memberships: rows,
     sites: (sites ?? []).map((s) => ({ id: s.id, name: s.name, orgId: s.org_id, timeZone: s.timezone })),

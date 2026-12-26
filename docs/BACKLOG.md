@@ -70,9 +70,21 @@ screen's outline at once; the portal tabs show a pending state and ignore a seco
 tab that is loading or already open; the admin Update/Remove and Sign out buttons disable while
 their action runs (`SubmitButton`). This fixes the feedback, not the speed itself.
 
-**Still to do:** find the actual cause. Measure the slowest pages' queries before optimising:
-several pages page through whole tables (the docket intake loads the whole catalogue to match
-against), and the platform-admin organisation page lists every auth user on each view.
+**Cause (measured 2026-12-22, local copy with demo data):** two things slowed every page, and
+both are fixed.
+
+- Each page asked the auth server who the user was, twice in a row, before loading anything.
+  The login token is now checked in the app instead (`getClaims()`).
+- The read rules on the busiest tables ran the platform-admin check once per hidden row, so pages
+  slowed as other sites added data. It now runs once per query
+  (`20261222000004_faster_select_policies.sql`).
+
+**Still to do, only if it still feels slow on the live site:**
+
+- Staff pages make about six database trips one after another, mostly because the portal's
+  layout waits for the unread-message count before showing the page.
+- The docket intake loads the whole catalogue to match against.
+- The platform-admin organisation page lists every auth user on each view.
 
 ---
 

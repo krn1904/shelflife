@@ -3,7 +3,7 @@
 How the app works end-to-end, one line per step. For the code-level map see
 [ARCHITECTURE.md](ARCHITECTURE.md); for the product rationale see [PRODUCT.md](PRODUCT.md).
 
-1. **Sign in** — user hits `/login`; `getSession()` revalidates via `auth.getUser()` and loads their memberships → routed to their portal (`/app`, `/manage`, `/owner`, `/admin`).
+1. **Sign in** — user hits `/login`; `getSession()` checks the login token via `auth.getClaims()` and loads their memberships → routed to their portal (`/app`, `/manage`, `/owner`, `/admin`).
 2. **Every request** — the proxy refreshes the auth cookie; every DB query runs as that user, so Postgres RLS enforces organisation/site isolation.
 3. **Receive a delivery** — staff photograph the docket to Storage and tap **Read docket** (Textract or the on-device reader); the supplier is recognised from its ABN, a remembered docket name, or its letterhead name (`identifySupplier()`), then confirmed or added. With no docket, staff pick a supplier and `expectedLines()` pre-fills the tick-list from its past dockets.
 4. **Confirm lines** — the list is the docket's product rows (`parseReading()`), linked to catalogue products only when certain and otherwise trusted as printed (new products on close); tick what arrived and adjust `qty_received` against the docket's `qty_docketed`.

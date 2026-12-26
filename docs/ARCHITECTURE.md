@@ -92,10 +92,10 @@ gets inside a Server Component: only the proxy, actions, and route handlers may 
 
 All of it is in [session.ts](../src/lib/auth/session.ts).
 
-- `getSession()` calls `supabase.auth.getUser()` (revalidates against the auth server) rather
+- `getSession()` calls `supabase.auth.getClaims()` (checks the token's signature) rather
   than `getSession()` (trusts the cookie). It then loads the user's memberships, sites, and
   profile.
-- **The load-bearing filter:** memberships are queried with `.eq('user_id', user.id)`. RLS
+- **The load-bearing filter:** memberships are queried with `.eq('user_id', userId)`. RLS
   scopes `memberships` to the *org*, not the user, so without that explicit filter `primaryRole`
   would become the highest role held by *anyone* in the org — silently handing staff the owner
   and admin portals. This is called out in a comment and is worth preserving.
