@@ -147,9 +147,10 @@ writes them as SVG attributes that CSS overrides. Tooltips use `TOOLTIP_STYLE` f
 ### Manager, owner and admin (desktop first, work at phone width)
 
 4. **Expiry board** (`/manage/expiry`, and `/app/board` for staff): the reminder board from
-   the reminder-plans work. "Needs an answer today" (Last day, Half price, Check) takes the
-   same answers as Today; "Looking ahead" shows On half price and Coming up. Column markers
-   match the pill colours.
+   the reminder-plans work. "Needs an answer" (Last day, Half price, Check) takes the
+   same answers as Today; "Looking ahead" shows On half price and Coming up. A switch at the
+   top shows one group at a time, with the number of cards in each. Column markers match the
+   pill colours.
 
    [board-data.ts](../src/lib/expiry/board-data.ts) fetches only what can appear as a
    card:
