@@ -578,6 +578,23 @@ async function main() {
 
     const { error: datedRotation } = await fix(brunswickManager, 6, 6, [{ id: null, expiry_date: '2026-09-14', qty: 6 }], chipsLine.id);
     check('rotation stock carries no dates', datedRotation?.code === '23514', datedRotation?.message ?? 'no error');
+
+    // Brunswick dates the chips itself, though the catalogue only rotates them.
+    const setChips = (mode: 'batch' | 'rotation') => admin.from('site_products').upsert(
+      { org_id: metro.id, site_id: brunswick.id, product_id: chips.id, tracking_mode_override: mode },
+      { onConflict: 'site_id,product_id' });
+    const chipsStock = async () => (await admin.from('stock_batches')
+      .select('id, qty_received, qty_remaining').eq('delivery_line_id', chipsLine.id)).data ?? [];
+    await setChips('batch');
+    const { error: siteDated } = await fix(brunswickManager, 6, 6, [{ id: null, expiry_date: '2026-09-14', qty: 6 }], chipsLine.id);
+    const [chipsBatch] = await chipsStock();
+    check('unless the site dates it', siteDated === null && chipsBatch?.qty_remaining === 6, siteDated?.message ?? '');
+    await setChips('rotation');
+    const { error: stillOnBoard } = await fix(brunswickManager, 6, 5, [{ id: chipsBatch.id, expiry_date: '2026-09-14', qty: 5 }], chipsLine.id);
+    const [corrected5] = await chipsStock();
+    check('stock still on the board moves with the count after the site stops dating it',
+      stillOnBoard === null && corrected5?.qty_received === 5 && corrected5.qty_remaining === 5, stillOnBoard?.message ?? JSON.stringify(corrected5));
+
     const { error: removed } = await fix(brunswickManager, 0, 0, [], chipsLine.id);
     const { data: chipsGone } = await admin.from('delivery_lines').select('id').eq('id', chipsLine.id);
     check('zero docketed and received removes the line', removed === null && chipsGone?.length === 0, removed?.message ?? '');

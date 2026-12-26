@@ -7,6 +7,7 @@
 
 import { z } from 'zod';
 import { isValidGtin, normaliseBarcode } from '@/lib/barcode/gtin';
+import { effectiveTrackingMode } from '@/lib/products/tracking';
 import type { TrackingMode } from '@/lib/supabase/types';
 
 const MAX_QTY = 9999;
@@ -45,6 +46,19 @@ export type CurrentLine = {
 };
 
 export type Check = { ok: true } | { ok: false; message: string };
+
+/**
+ * How a line is corrected: by the site's own tracking setting, or the catalogue's without one.
+ * Stock still on the expiry board keeps its dates whatever the setting says now.
+ */
+export function lineTrackingMode(
+  catalogueMode: TrackingMode,
+  siteOverride: TrackingMode | null | undefined,
+  batches: { status: string }[],
+): TrackingMode {
+  if (batches.some((b) => b.status === 'active')) return 'batch';
+  return effectiveTrackingMode(catalogueMode, siteOverride);
+}
 
 /**
  * The rules a correction must meet before it is sent. Only dated (batch) stock carries

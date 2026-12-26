@@ -71,7 +71,9 @@ export function OverridesForm({
         <label htmlFor="tracking_mode_override" className="block text-sm font-medium">
           Tracking mode at this site
         </label>
+        {/* Remounts with the saved mode: React resets the form after saving, and a select goes back to its first value. */}
         <select
+          key={values?.tracking_mode_override ?? ''}
           id="tracking_mode_override"
           name="tracking_mode_override"
           defaultValue={values?.tracking_mode_override ?? ''}

@@ -8,6 +8,7 @@ import {
   correctionError,
   isUnchanged,
   LineCorrection,
+  lineTrackingMode,
   productReviewFrom,
   removesLine,
 } from './corrections';
@@ -43,12 +44,16 @@ export async function correctDeliveryLine(_prev: CorrectionState, formData: Form
   const supabase = await createClient();
   const { data: line } = await supabase
     .from('delivery_lines')
-    .select('id, delivery_id, qty_docketed, qty_received, products(tracking_mode), stock_batches(id, expiry_date, qty_received)')
+    .select(`id, delivery_id, qty_docketed, qty_received, deliveries(site_id),
+      products(tracking_mode, site_products(site_id, tracking_mode_override)),
+      stock_batches(id, expiry_date, qty_received, status)`)
     .eq('id', input.line_id)
     .maybeSingle();
   if (!line) return { status: 'error', message: 'That line no longer exists.' };
 
-  const check = checkCorrection(input, line.products?.tracking_mode ?? 'none');
+  const atThisSite = line.products?.site_products.find((sp) => sp.site_id === line.deliveries?.site_id);
+  const mode = lineTrackingMode(line.products?.tracking_mode ?? 'none', atThisSite?.tracking_mode_override, line.stock_batches);
+  const check = checkCorrection(input, mode);
   if (!check.ok) return { status: 'error', message: check.message };
 
   const current = {
