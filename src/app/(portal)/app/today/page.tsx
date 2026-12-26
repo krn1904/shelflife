@@ -22,7 +22,7 @@ export default async function TodayPage() {
 
   const asOf = todayIn(site.timeZone);
 
-  const [{ data: actions }, { data: checks }] = await Promise.all([
+  const [{ data: actions, error: actionsError }, { data: checks, error: checksError }] = await Promise.all([
     supabase
       .from('expiry_actions')
       .select('id, action, due_date, stock_batches(id, qty_remaining, marked_down_at, products(name, brand, size))')
@@ -36,6 +36,21 @@ export default async function TodayPage() {
       .eq('check_date', asOf)
       .order('fixture'),
   ]);
+
+  const heading = <PageHeader title="Today" subtitle={`${site.name} · ${format(parseISO(asOf), 'EEE d MMM')}`} />;
+
+  // An empty list means nothing is due, so a failed read must never look like one.
+  if (actionsError || checksError) {
+    return (
+      <div className="mx-auto max-w-xl space-y-5">
+        {heading}
+        <p role="alert" className="alert alert-critical">
+          Today’s list could not be loaded, so there may still be stock to deal with.
+        </p>
+        <a href="/app/today" className="btn btn-outline">Try again</a>
+      </div>
+    );
+  }
 
   const items: TodayItem[] = (actions ?? [])
     .flatMap((row) => {
@@ -62,7 +77,7 @@ export default async function TodayPage() {
 
   return (
     <div className="mx-auto max-w-xl space-y-5">
-      <PageHeader title="Today" subtitle={`${site.name} · ${format(parseISO(asOf), 'EEE d MMM')}`} />
+      {heading}
       <TodayList items={items} fixtures={fixtures} timeZone={site.timeZone} />
     </div>
   );

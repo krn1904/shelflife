@@ -50,7 +50,7 @@ export default async function ShiftPage() {
       {(await demoEnabled()) && <DemoJump />}
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="To action today" value={openActions ?? 0} tone={openActions ? 'brand' : 'default'} hint="dated stock needing a decision" />
+        <Stat label="To action today" value={openActions ?? '—'} tone={openActions ? 'brand' : 'default'} hint="dated stock needing a decision" />
         <Stat label="Open deliveries" value={openDeliveries ?? 0} hint="started but not closed" />
         <Stat label="Ranged products" value={catalogue ?? 0} hint="active at your site" />
       </div>

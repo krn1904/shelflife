@@ -6,7 +6,8 @@ import { createClient } from '@/lib/supabase/server';
 import { todayIn } from '@/lib/intake/expiry';
 import { remindersShownTo, summariseReminders, type ReminderSummary } from './reminders';
 
-export type SiteReminders = { userId: string; site: SessionSite; today: string; summary: ReminderSummary };
+/** `summary` is null when what is due could not be read, which is not the same as nothing due. */
+export type SiteReminders = { userId: string; site: SessionSite; today: string; summary: ReminderSummary | null };
 
 /**
  * What is due today at the user's site, read with the same site, date and filters as the
@@ -27,7 +28,7 @@ export async function loadReminders(session: Session): Promise<SiteReminders | n
 const dueAt = cache(async (siteId: string, timeZone: string) => {
   const today = todayIn(timeZone);
   const supabase = await createClient();
-  const [{ data: actions }, { count: openFixtures }] = await Promise.all([
+  const [{ data: actions, error: actionsError }, { count: openFixtures, error: fixturesError }] = await Promise.all([
     supabase
       .from('expiry_actions')
       .select('action, due_date')
@@ -41,12 +42,14 @@ const dueAt = cache(async (siteId: string, timeZone: string) => {
       .eq('state', 'open'),
   ]);
 
+  if (actionsError || fixturesError || openFixtures === null) return { today, summary: null };
+
   const summary = summariseReminders({
-    actions: (actions ?? []).map((a) => ({
+    actions: actions.map((a) => ({
       action: a.action,
       daysLeft: differenceInCalendarDays(parseISO(a.due_date), parseISO(today)),
     })),
-    openFixtures: openFixtures ?? 0,
+    openFixtures,
   });
   return { today, summary };
 });

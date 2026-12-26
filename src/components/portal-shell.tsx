@@ -42,7 +42,7 @@ export async function PortalShell({ session, children }: { session: Session; chi
   const [reminders, messages] = staffTabs
     ? await Promise.all([loadReminders(session), loadStaffMessages(session)])
     : [null, null];
-  const badges: Record<string, number> = reminders ? { '/app/today': reminders.summary.total } : {};
+  const badges: Record<string, number> = reminders?.summary ? { '/app/today': reminders.summary.total } : {};
 
   return (
     <div className="min-h-dvh">
