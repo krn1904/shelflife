@@ -405,7 +405,8 @@ the last line) is in [walk.ts](../src/lib/intake/walk.ts) and tested.
 
 A closed delivery is corrected by a manager, never re-opened: re-running `closeDelivery` would
 rewrite batches staff have since acted on. Two `SECURITY DEFINER` functions in
-[delivery_corrections.sql](../supabase/migrations/20261006000001_delivery_corrections.sql) do the
+[delivery_corrections.sql](../supabase/migrations/20261006000001_delivery_corrections.sql) (the
+first was replaced in `20261226000001_corrections_use_site_tracking.sql`) do the
 writes, so each is one transaction with its own audit row:
 
 - `can_correct_site(site)` is the permission: an owner of the site's organisation, or a manager
@@ -419,9 +420,11 @@ writes, so each is one transaction with its own audit row:
   or sold). A `pulled` or `sold_through` batch stays at 0 remaining: staff cleared that shelf, so
   a higher count must not raise a reminder for stock already gone. A changed date becomes
   `expiry_source = 'manual'` and the batch's open reminder is deleted for the next run to plan.
-  The first correction copies staff's figures into `staff_qty_*`. A product no longer tracked
-  by date keeps its closed-out batches untouched, and a line with stock that already left the
-  shelf cannot be removed.
+  The first correction copies staff's figures into `staff_qty_*`. Whether a line is dated follows
+  the site's tracking setting, else the catalogue's; a line with an `active` batch is always dated,
+  so its stock can't drift from the count (`lineTrackingMode` is the same rule in the app). A
+  product no longer tracked by date keeps its closed-out batches untouched, and a line with stock
+  that already left the shelf cannot be removed.
 - `review_docket_product(...)` edits a product with `org_id` set (never the shared catalogue) and
   stamps `reviewed_at`. Rotation requires a fixture, upserted into `site_products`. Tracking
   belongs to the product, so a change of mode covers every site that receives it: it is refused
@@ -504,7 +507,7 @@ relies on this, because it checks the role across the organisation rather than a
 
 Tracking mode is resolved from the catalogue default plus the optional per-site override via
 `effectiveTrackingMode(...)` in `products/tracking.ts` — the engine uses the same function so app
-and cron agree on what counts as `rotation`.
+and cron agree on what counts as `rotation`. Receiving and correcting a delivery follow it too.
 
 ---
 

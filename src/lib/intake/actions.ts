@@ -9,6 +9,7 @@ import { fetchAllPages } from '@/lib/pagination';
 import { expectedLines, type HistoryLine } from './expected-lines';
 import { proposeExpiry, todayIn, type ExpiryProposal } from './expiry';
 import { localDate } from '@/lib/expiry/engine';
+import { effectiveTrackingMode } from '@/lib/products/tracking';
 import { normalise, packOf, type CatalogueItem } from './docket/parse';
 import { ClosingLines, docketRows, planDelivery, readableSize, recordable, type IntakeProduct } from './plan';
 import { docketPhotoPath, parseReading, readingFrom, DocketReadingInput } from './docket/reading';
@@ -132,7 +133,8 @@ async function intakeProducts(supabase: Db, site: SessionSite, productIds: strin
   const [{ data: products }, { data: lastBatches }] = await Promise.all([
     supabase
       .from('products')
-      .select('id, name, brand, size, tracking_mode, default_shelf_life_days')
+      .select('id, name, brand, size, tracking_mode, default_shelf_life_days, site_products(tracking_mode_override)')
+      .eq('site_products.site_id', site.id)
       .in('id', productIds),
     supabase
       .from('stock_batches')
@@ -154,20 +156,23 @@ async function intakeProducts(supabase: Db, site: SessionSite, productIds: strin
   }
 
   const receivedOn = todayIn(site.timeZone);
-  return new Map((products ?? []).map((product) => [product.id, {
-    productId: product.id,
-    name: product.name,
-    brand: product.brand,
-    size: product.size,
-    trackingMode: product.tracking_mode,
-    proposal: product.tracking_mode === 'batch'
-      ? proposeExpiry({
-          receivedOn,
-          defaultShelfLifeDays: product.default_shelf_life_days,
-          previous: lastSeen.get(product.id) ?? null,
-        })
-      : { date: null, source: 'manual', basis: 'none' },
-  }]));
+  return new Map((products ?? []).map((product) => {
+    const trackingMode = effectiveTrackingMode(product.tracking_mode, product.site_products[0]?.tracking_mode_override);
+    return [product.id, {
+      productId: product.id,
+      name: product.name,
+      brand: product.brand,
+      size: product.size,
+      trackingMode,
+      proposal: trackingMode === 'batch'
+        ? proposeExpiry({
+            receivedOn,
+            defaultShelfLifeDays: product.default_shelf_life_days,
+            previous: lastSeen.get(product.id) ?? null,
+          })
+        : { date: null, source: 'manual', basis: 'none' },
+    }];
+  }));
 }
 
 /**
@@ -300,31 +305,33 @@ export async function searchProductsForIntake(deliveryId: string, term: string) 
 
   const { data: ranged } = await supabase
     .from('site_products')
-    .select('product_id')
+    .select('product_id, active, tracking_mode_override')
     .eq('site_id', delivery.site_id)
-    .eq('active', true)
     .in('product_id', found.map((p) => p.id));
 
-  const rangedHere = new Set((ranged ?? []).map((r) => r.product_id));
+  const atThisSite = new Map((ranged ?? []).map((r) => [r.product_id, r]));
   const receivedOn = todayIn(resolved.site.timeZone);
 
   const products = found
-    .map((p) => ({
-      productId: p.id,
-      name: p.name,
-      brand: p.brand,
-      size: p.size,
-      trackingMode: p.tracking_mode,
-      ranged: rangedHere.has(p.id),
-      proposal:
-        p.tracking_mode === 'batch'
-          ? proposeExpiry({
-              receivedOn,
-              defaultShelfLifeDays: p.default_shelf_life_days,
-              previous: null,
-            })
-          : ({ date: null, source: 'manual', basis: 'none' } as ExpiryProposal),
-    }))
+    .map((p) => {
+      const trackingMode = effectiveTrackingMode(p.tracking_mode, atThisSite.get(p.id)?.tracking_mode_override);
+      return {
+        productId: p.id,
+        name: p.name,
+        brand: p.brand,
+        size: p.size,
+        trackingMode,
+        ranged: atThisSite.get(p.id)?.active ?? false,
+        proposal:
+          trackingMode === 'batch'
+            ? proposeExpiry({
+                receivedOn,
+                defaultShelfLifeDays: p.default_shelf_life_days,
+                previous: null,
+              })
+            : ({ date: null, source: 'manual', basis: 'none' } as ExpiryProposal),
+      };
+    })
     .sort((a, b) => Number(b.ranged) - Number(a.ranged) || a.name.localeCompare(b.name));
 
   return { error: null, products };
@@ -396,11 +403,15 @@ export async function closeDelivery(_prev: IntakeState, formData: FormData): Pro
     product_id: l.product_id ?? newProductIds.get(l.new_product!.name.toLowerCase())!,
   }));
 
-  const { data: products } = await supabase
+  const { data: products, error: trackingError } = await supabase
     .from('products')
-    .select('id, tracking_mode')
+    .select('id, tracking_mode, site_products(tracking_mode_override)')
+    .eq('site_products.site_id', delivery.site_id)
     .in('id', [...new Set(received.map((l) => l.product_id))]);
-  const trackingMode = new Map((products ?? []).map((p) => [p.id, p.tracking_mode]));
+  // Without the tracking modes every line would close with no dated stock.
+  if (trackingError) return { status: 'error', message: `Could not check how these products are tracked (${trackingError.code ?? 'unknown'}).` };
+  const trackingMode = new Map(products.map((p) =>
+    [p.id, effectiveTrackingMode(p.tracking_mode, p.site_products[0]?.tracking_mode_override)]));
 
   const docketNumber = String(formData.get('docket_number') ?? '').trim() || null;
 

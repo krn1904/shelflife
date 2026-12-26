@@ -48,7 +48,8 @@ ShelfLife exists to be that mechanism, while asking as little of staff as possib
 ## Core concept: tracking modes
 
 Every product carries exactly one tracking mode. This is what keeps the system usable on a busy
-shift, and it is the product's central design decision.
+shift, and it is the product's central design decision. The catalogue sets the default, and a
+manager can choose another for their site on the product's page.
 
 | Mode | Applies to | At intake | How it surfaces |
 |---|---|---|---|

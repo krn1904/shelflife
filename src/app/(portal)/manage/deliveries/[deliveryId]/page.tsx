@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { PageHeader, SectionTitle } from '@/components/ui';
 import { Stat } from '@/components/stat';
 import { atSite, deliveryTotals, lineStatus, type LineStatus } from '@/lib/deliveries/review';
+import { lineTrackingMode } from '@/lib/deliveries/corrections';
 import { readingFrom } from '@/lib/intake/docket/reading';
 import { firstParam } from '@/lib/search-params';
 import { LineEditor } from './line-editor';
@@ -51,8 +52,9 @@ export default async function ManageDeliveryPage(props: PageProps<'/manage/deliv
     supabase
       .from('delivery_lines')
       .select(`id, qty_docketed, qty_received, staff_qty_docketed, staff_qty_received, corrected_at, corrected_by,
-        products(id, name, brand, size, org_id, reviewed_at, tracking_mode),
-        stock_batches(id, expiry_date, expiry_source, qty_received, qty_remaining)`)
+        products(id, name, brand, size, org_id, reviewed_at, tracking_mode, site_products(tracking_mode_override)),
+        stock_batches(id, expiry_date, expiry_source, qty_received, qty_remaining, status)`)
+      .eq('products.site_products.site_id', delivery.site_id)
       .eq('delivery_id', delivery.id),
     delivery.docket_photo_path
       ? supabase.storage.from('dockets').createSignedUrl(delivery.docket_photo_path, PHOTO_LINK_SECONDS)
@@ -65,7 +67,10 @@ export default async function ManageDeliveryPage(props: PageProps<'/manage/deliv
     : { data: [] };
   const nameOf = (id: string | null) => (people ?? []).find((p) => p.id === id)?.full_name ?? null;
 
-  const sorted = [...(lines ?? [])].sort((a, b) => (a.products?.name ?? '').localeCompare(b.products?.name ?? ''));
+  const sorted = (lines ?? []).map((l) => ({
+    ...l,
+    mode: lineTrackingMode(l.products?.tracking_mode ?? 'none', l.products?.site_products[0]?.tracking_mode_override, l.stock_batches),
+  })).sort((a, b) => (a.products?.name ?? '').localeCompare(b.products?.name ?? ''));
   const totals = deliveryTotals(sorted);
   const reading = readingFrom(delivery.docket_reading);
   const open = delivery.status === 'draft';
@@ -144,12 +149,12 @@ export default async function ManageDeliveryPage(props: PageProps<'/manage/deliv
                     id: l.id,
                     qtyDocketed: l.qty_docketed,
                     qtyReceived: l.qty_received,
-                    trackingMode: l.products?.tracking_mode ?? 'none',
+                    trackingMode: l.mode,
                     // Stock that already left the shelf keeps the line on the delivery.
                     keepsStock: (l.stock_batches ?? []).some((b) => b.qty_remaining < b.qty_received)
-                      || (l.products?.tracking_mode !== 'batch' && (l.stock_batches ?? []).length > 0),
+                      || (l.mode !== 'batch' && (l.stock_batches ?? []).length > 0),
                     // A product no longer dated keeps its old batches, closed out and not editable.
-                    batches: l.products?.tracking_mode !== 'batch' ? [] : sortedBatches(l).map((b) => ({
+                    batches: l.mode !== 'batch' ? [] : sortedBatches(l).map((b) => ({
                       id: b.id,
                       expiryDate: b.expiry_date,
                       qty: b.qty_received,
@@ -218,8 +223,8 @@ export default async function ManageDeliveryPage(props: PageProps<'/manage/deliv
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums max-sm:hidden">{l.qty_docketed}</td>
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums max-sm:hidden">{l.qty_received}</td>
                       <td className="px-4 py-2.5 text-xs">
-                        {l.products?.tracking_mode !== 'batch' ? (
-                          <span className="text-faint">{l.products?.tracking_mode === 'rotation' ? 'rotation stock' : 'not tracked'}</span>
+                        {l.mode !== 'batch' ? (
+                          <span className="text-faint">{l.mode === 'rotation' ? 'rotation stock' : 'not tracked'}</span>
                         ) : (l.stock_batches ?? []).length === 0 ? (
                           <span className="text-warning">{l.qty_received > 0 ? 'no date entered' : '—'}</span>
                         ) : (

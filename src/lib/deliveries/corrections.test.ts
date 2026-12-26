@@ -6,6 +6,7 @@ import {
   isCalendarDate,
   isUnchanged,
   LineCorrection,
+  lineTrackingMode,
   productReviewFrom,
   removesLine,
   undatedQty,
@@ -55,6 +56,15 @@ test('dates may cover less than arrived, never more', () => {
     batches: [{ id: BATCH_A, expiry_date: '2026-10-20', qty: 8 }, { id: null, expiry_date: '2026-10-27', qty: 4 }],
   });
   assert.deepEqual(checkCorrection(over, 'batch'), { ok: false, message: 'The dates add up to 12, but only 10 arrived.' });
+});
+
+test('a line follows the site\'s tracking setting, unless its stock is still on the board', () => {
+  assert.equal(lineTrackingMode('rotation', 'batch', []), 'batch');
+  assert.equal(lineTrackingMode('batch', 'rotation', []), 'rotation');
+  assert.equal(lineTrackingMode('rotation', null, []), 'rotation');
+  // Dated when it arrived, switched to rotation since.
+  assert.equal(lineTrackingMode('batch', 'rotation', [{ status: 'active' }]), 'batch');
+  assert.equal(lineTrackingMode('batch', 'rotation', [{ status: 'sold_through' }]), 'rotation');
 });
 
 test('only dated stock carries dates, and one batch is listed once', () => {
