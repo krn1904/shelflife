@@ -347,3 +347,11 @@ test('a split is ignored once the line is unticked or is not dated stock', () =>
   assert.equal(intakeSummary(rows).uneven.length, 0);
   assert.deepEqual(intakePayload(rows, true).map((l) => [l.qty_received, l.qty_docketed, l.expiry_date]), [[0, 6, null], [6, 6, null]]);
 });
+
+test('a split line that did not arrive at all is still recorded as 0 received', () => {
+  const none = row({ qty: 0, split: [dated(0, '2026-10-10'), dated(0, null, false)] });
+  assert.deepEqual(intakePayload([none], true).map((l) => [l.qty_received, l.qty_docketed]), [[0, 6]]);
+  // Dates that still hold units, or none for a line that did arrive, do not add up.
+  assert.equal(intakeSummary([row({ qty: 0, split: [dated(4, '2026-10-10')] })]).uneven.length, 1);
+  assert.equal(intakeSummary([row({ split: [dated(0, '2026-10-10')] })]).uneven.length, 1);
+});

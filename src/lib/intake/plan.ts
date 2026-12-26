@@ -184,7 +184,11 @@ export const trackingOf = (row: ScreenRow): TrackingMode => row.product?.trackin
 
 /** The dates a line arrived with: one for the full count, unless staff split it. */
 export function datesOf(row: ScreenRow): RowDate[] {
-  if (row.split && row.ticked && trackingOf(row) === 'batch') return row.split.filter((d) => d.qty > 0);
+  if (row.split && row.ticked && trackingOf(row) === 'batch') {
+    const used = row.split.filter((d) => d.qty > 0);
+    // Nothing arrived and nothing is dated: the line is still recorded, as 0 received.
+    if (used.length > 0 || row.qty > 0) return used;
+  }
   return [{ qty: row.qty, expiry: row.expiry, confirmed: row.confirmed }];
 }
 
