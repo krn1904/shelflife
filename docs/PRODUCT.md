@@ -53,7 +53,7 @@ shift, and it is the product's central design decision.
 | Mode | Applies to | At intake | How it surfaces |
 |---|---|---|---|
 | `rotation` | Milk, bread, sandwiches, bakery — short life, high frequency | Nothing captured | A daily tick-list per fixture: "check dairy fridge", "check sandwich cabinet" |
-| `batch` | Drinks, snacks, chilled cases, grocery — real date codes | One expiry date per line | Half price, then a last-day call; long-life stock also gets an early check |
+| `batch` | Drinks, snacks, chilled cases, grocery — real date codes | One expiry date per line, or a split when dates differ | Half price, then a last-day call; long-life stock also gets an early check |
 | `none` | Cigarettes, accessories, phone cards | Quantity only | Never |
 
 The effect is that staff record dates only for stock that would otherwise go unnoticed.
@@ -91,7 +91,9 @@ enumerates exactly what arrived.
    every box of that SKU in the delivery. Coke Zero 1.5L × 2 boxes is one line with one date;
    Coke Zero 2L × 2 boxes is a separate line with its own date. The app proposes each date from the
    product's shelf life or the last date seen from that supplier, so the usual action is a tap to
-   confirm rather than typing.
+   confirm rather than typing. When one SKU arrives with different dates, staff tick **More than one
+   expiry date** and split the count: 6 yoghurts become 4 with one date and 2 with another. The split
+   has to add up to what was received, not to the docket, before the delivery can close.
 6. **Optionally photograph the date panel.** Kept as evidence for audit and supplier disputes.
 
 Target: a repeat delivery from a known supplier closes in under 60 seconds.

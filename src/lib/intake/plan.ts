@@ -159,6 +159,9 @@ export function planDelivery(lines: ClosingLine[], tracking: Map<string, Trackin
 // ---------------------------------------------------------------------------------------
 // The intake screen's side
 
+/** Some of a line's units and the expiry date they share. */
+export type RowDate = { qty: number; expiry: string | null; confirmed: boolean };
+
 /** A line as the intake screen holds it: a catalogue product, or a new item taken as printed. */
 export type ScreenRow = {
   product: { productId: string; trackingMode: TrackingMode } | null;
@@ -168,6 +171,8 @@ export type ScreenRow = {
   qty: number;
   expiry: string | null;
   confirmed: boolean;
+  /** Set when the line arrived with more than one expiry date; replaces `expiry` and `confirmed`. */
+  split?: RowDate[] | null;
   /** What the docket said arrived; null when no docket was read. */
   docketed: number | null;
   fromDocket: boolean;
@@ -177,6 +182,15 @@ export type ScreenRow = {
 
 export const trackingOf = (row: ScreenRow): TrackingMode => row.product?.trackingMode ?? row.newTracking;
 
+/** The dates a line arrived with: one for the full count, unless staff split it. */
+export function datesOf(row: ScreenRow): RowDate[] {
+  if (row.split && row.ticked && trackingOf(row) === 'batch') return row.split.filter((d) => d.qty > 0);
+  return [{ qty: row.qty, expiry: row.expiry, confirmed: row.confirmed }];
+}
+
+/** Units the dates account for. A split has to match the count received before closing. */
+export const datedTotal = (row: ScreenRow): number => datesOf(row).reduce((sum, d) => sum + d.qty, 0);
+
 /** What the screen shows before closing: what is recorded, and what needs attention. */
 export function intakeSummary<T extends ScreenRow>(rows: T[]) {
   // An unticked docket line still goes in, as 0 received: that is the short-delivery record.
@@ -185,22 +199,24 @@ export function intakeSummary<T extends ScreenRow>(rows: T[]) {
   return {
     recorded,
     received,
-    undated: received.filter((r) => trackingOf(r) === 'batch' && !r.expiry),
+    undated: received.filter((r) => trackingOf(r) === 'batch' && datesOf(r).some((d) => !d.expiry)),
+    uneven: rows.filter((r) => datedTotal(r) !== r.qty),
     short: recorded.filter((r) => r.docketed !== null && (r.ticked ? r.qty : 0) < r.docketed),
     unnamed: recorded.filter((r) => !r.product && r.name.trim().length < 2),
     newItems: recorded.filter((r) => !r.product),
   };
 }
 
-/** The lines the screen sends to close the delivery, in the shape `closeDelivery` checks. */
+/** The lines the screen sends to close the delivery, one per date, in the shape `closeDelivery` checks. */
 export function intakePayload(rows: ScreenRow[], docketRead: boolean) {
-  return intakeSummary(rows).recorded.map((r) => ({
+  return intakeSummary(rows).recorded.flatMap((r) => datesOf(r).map((date, i) => ({
     product_id: r.product?.productId ?? null,
     new_product: r.product ? null : { name: r.name.trim(), tracking_mode: r.newTracking },
-    qty_received: r.ticked ? r.qty : 0,
-    qty_docketed: docketRead ? r.docketed ?? 0 : null,
-    expiry_date: trackingOf(r) === 'batch' && r.ticked ? r.expiry : null,
-    confirmed: r.confirmed,
+    qty_received: r.ticked ? date.qty : 0,
+    // The docket printed one figure for the whole line, so only its first date carries it.
+    qty_docketed: docketRead ? (i === 0 ? r.docketed ?? 0 : 0) : null,
+    expiry_date: trackingOf(r) === 'batch' && r.ticked ? date.expiry : null,
+    confirmed: date.confirmed,
     unit_cost: r.unitCost ?? null,
-  }));
+  })));
 }

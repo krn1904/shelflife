@@ -19,7 +19,7 @@ Every product carries one of three tracking modes, so staff only do work that pa
 | Mode | Applies to | At intake | Surfacing |
 |---|---|---|---|
 | `rotation` | Milk, bread, sandwiches, bakery | Nothing captured | Daily fixture tick-list |
-| `batch` | Drinks, snacks, chilled, grocery | One expiry per line | Half price, then a last-day call (long-life also gets an early check) |
+| `batch` | Drinks, snacks, chilled, grocery | One expiry per line, or a split when dates differ | Half price, then a last-day call (long-life also gets an early check) |
 | `none` | Cigarettes, accessories | Quantity only | Never |
 
 Intake is **docket-driven, not scan-driven**. The docket already lists what arrived, so staff
@@ -28,7 +28,8 @@ name it has printed before) and the line list is the docket's product rows, link
 catalogue where that is certain and otherwise taken as printed, as new items to double-check
 that become the organisation's own products (other organisations never see them).
 Staff check each line against the paper, adjust quantity, and confirm a proposed expiry date — one date per SKU
-line, covering every box of that SKU. Docketed and received quantities are kept apart, so a
+line, covering every box of that SKU, unless they tick **More than one expiry date** and split the
+count between dates. Docketed and received quantities are kept apart, so a
 short delivery is on record. With no docket to read, the list is predicted from that supplier's
 recent deliveries instead.
 

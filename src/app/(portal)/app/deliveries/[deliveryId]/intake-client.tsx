@@ -9,7 +9,7 @@ import {
   type IntakeState,
 } from '@/lib/intake/actions';
 import { BASIS_NOTE, type ExpiryBasis } from '@/lib/intake/expiry';
-import { intakePayload, intakeSummary, trackingOf } from '@/lib/intake/plan';
+import { datedTotal, datesOf, intakePayload, intakeSummary, trackingOf, type RowDate } from '@/lib/intake/plan';
 import { linePosition, stepLine } from '@/lib/intake/walk';
 import { DocketPhoto } from './docket-photo';
 import type { TrackingMode } from '@/lib/supabase/types';
@@ -49,6 +49,8 @@ type Row = {
   qty: number;
   expiry: string | null;
   confirmed: boolean;
+  /** Set while "More than one expiry date" is ticked. */
+  split: RowDate[] | null;
   /** What the docket said arrived; null when no docket was read. */
   docketed: number | null;
   fromDocket: boolean;
@@ -78,6 +80,7 @@ function fromProduct(product: Product, extra: Partial<Row> = {}): Row {
     qty: 1,
     expiry: product.proposal.date,
     confirmed: false,
+    split: null,
     docketed: null,
     fromDocket: false,
     docketText: null,
@@ -97,6 +100,7 @@ function fromDocket(row: DocketRow): Row {
     qty: row.qtyReceived,
     expiry: row.product?.proposal.date ?? null,
     confirmed: false,
+    split: null,
     docketed: row.qtyDocketed,
     fromDocket: true,
     docketText: row.docketText,
@@ -149,11 +153,27 @@ export function IntakeClient({
     status: 'idle',
   });
 
-  const { received, undated, short, unnamed, newItems } = intakeSummary(rows);
+  const { received, undated, uneven, short, unnamed, newItems } = intakeSummary(rows);
   const payload = useMemo(() => JSON.stringify(intakePayload(rows, docket !== null)), [rows, docket]);
 
   function update(key: string, patch: Partial<Row>) {
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  }
+
+  /** Ticking starts from the whole count on the current date, with a second date to fill in. */
+  function toggleSplit(row: Row, on: boolean) {
+    update(row.key, {
+      split: on
+        ? [
+            { qty: row.qty, expiry: row.expiry, confirmed: row.confirmed },
+            { qty: 0, expiry: null, confirmed: false },
+          ]
+        : null,
+    });
+  }
+
+  function updateDate(row: Row, at: number, patch: Partial<RowDate>) {
+    update(row.key, { split: row.split!.map((d, i) => (i === at ? { ...d, ...patch } : d)) });
   }
 
   function link(key: string, product: Product) {
@@ -162,6 +182,7 @@ export function IntakeClient({
       suggestion: null,
       expiry: product.proposal.date,
       confirmed: false,
+      split: null,
     });
   }
 
@@ -173,6 +194,7 @@ export function IntakeClient({
       name: row.docketText ? row.name : row.product?.name ?? row.name,
       expiry: null,
       confirmed: false,
+      split: null,
     });
   }
 
@@ -218,7 +240,7 @@ export function IntakeClient({
 
   /** Copies the date from the nearest dated line above — sibling sizes often match. */
   function copyPrevious(index: number) {
-    const above = rows.slice(0, index).reverse().find((r) => trackingOf(r) === 'batch' && r.expiry);
+    const above = rows.slice(0, index).reverse().find((r) => trackingOf(r) === 'batch' && r.expiry && !r.split);
     if (above?.expiry) update(rows[index].key, { expiry: above.expiry, confirmed: true });
   }
 
@@ -226,11 +248,44 @@ export function IntakeClient({
   const position = linePosition(at, rows.length);
   const current = position ? { row: rows[position.line - 1], index: position.line - 1 } : null;
 
+  /** A date, and whether someone has checked it. */
+  function dateField(
+    label: string,
+    date: Pick<RowDate, 'expiry' | 'confirmed'>,
+    hint: string,
+    onChange: (patch: Partial<Pick<RowDate, 'expiry' | 'confirmed'>>) => void,
+  ) {
+    return (
+      <>
+        <input
+          type="date"
+          value={date.expiry ?? ''}
+          onChange={(e) => onChange({ expiry: e.target.value || null, confirmed: e.target.value !== '' })}
+          aria-label={label}
+          className="field w-auto px-2 py-1 font-mono"
+        />
+        {date.confirmed ? (
+          <span className="text-xs font-medium text-good">Confirmed</span>
+        ) : (
+          <>
+            <span className="text-xs text-muted">{hint}</span>
+            {date.expiry && (
+              <button type="button" onClick={() => onChange({ confirmed: true })} className="btn btn-outline btn-sm">
+                Looks right
+              </button>
+            )}
+          </>
+        )}
+      </>
+    );
+  }
+
   /** One line's controls; `big` is the one-at-a-time focus card, with thumb-sized steppers. */
   function lineBody(row: Row, index: number, big: boolean) {
     const got = row.ticked ? row.qty : 0;
     const gap = row.docketed === null ? 0 : got - row.docketed;
     const tracking = trackingOf(row);
+    const hint = row.product ? BASIS_NOTE[row.product.proposal.basis] : 'New item: enter the date on the pack.';
     return (
       <>
         <div className={`flex flex-wrap items-start gap-3 ${big ? 'p-5' : 'px-4 py-3'}`}>
@@ -352,37 +407,59 @@ export function IntakeClient({
         )}
 
         {row.ticked && tracking === 'batch' && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-2 pl-12">
-            <input
-              type="date"
-              value={row.expiry ?? ''}
-              onChange={(e) => update(row.key, { expiry: e.target.value || null, confirmed: true })}
-              aria-label={`Expiry for ${row.name}`}
-              className="field w-auto px-2 py-1 font-mono"
-            />
-            {row.confirmed ? (
-              <span className="text-xs font-medium text-good">Confirmed</span>
-            ) : row.product ? (
+          <div className="space-y-2 border-t border-line px-4 py-2 pl-12">
+            {row.split ? (
               <>
-                <span className="text-xs text-muted">{BASIS_NOTE[row.product.proposal.basis]}</span>
-                {row.expiry && (
-                  <button
-                    type="button"
-                    onClick={() => update(row.key, { confirmed: true })}
-                    className="btn btn-outline btn-sm"
-                  >
-                    Looks right
-                  </button>
+                {row.split.map((date, i) => (
+                  <div key={i} className="flex flex-wrap items-center gap-2">
+                    <input
+                      value={date.qty}
+                      onChange={(e) => updateDate(row, i, { qty: Math.max(0, Number(e.target.value) || 0) })}
+                      inputMode="numeric"
+                      aria-label={`Quantity for date ${i + 1} of ${row.name}`}
+                      className="field w-16 px-2 py-1 text-center font-mono tabular-nums"
+                    />
+                    <span className="text-xs text-muted">with</span>
+                    {dateField(
+                      `Expiry date ${i + 1} for ${row.name}`,
+                      date,
+                      i === 0 ? hint : 'Enter the date on the pack.',
+                      (patch) => updateDate(row, i, patch),
+                    )}
+                  </div>
+                ))}
+                {datedTotal(row) !== row.qty && (
+                  <p className="text-xs text-warning">
+                    The dates add up to {datedTotal(row)}, but {row.qty} arrived.
+                  </p>
                 )}
+                <button
+                  type="button"
+                  onClick={() => update(row.key, { split: [...row.split!, { qty: 0, expiry: null, confirmed: false }] })}
+                  className="text-xs text-muted underline"
+                >
+                  Add another date
+                </button>
               </>
             ) : (
-              <span className="text-xs text-muted">New item: enter the date on the pack.</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {dateField(`Expiry for ${row.name}`, row, hint, (patch) => update(row.key, patch))}
+                {index > 0 && (
+                  <button type="button" onClick={() => copyPrevious(index)} className="text-xs text-muted underline">
+                    Same as previous line
+                  </button>
+                )}
+              </div>
             )}
-            {index > 0 && (
-              <button type="button" onClick={() => copyPrevious(index)} className="text-xs text-muted underline">
-                Same as previous line
-              </button>
-            )}
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={row.split !== null}
+                onChange={(e) => toggleSplit(row, e.target.checked)}
+                className="size-5"
+              />
+              More than one expiry date
+            </label>
           </div>
         )}
 
@@ -496,7 +573,7 @@ export function IntakeClient({
 
             <ol className="card divide-y divide-line overflow-hidden" aria-label="All lines">
               {rows.map((row, index) => {
-                const dated = trackingOf(row) === 'batch';
+                const dates = datesOf(row);
                 const gap = row.docketed === null ? 0 : (row.ticked ? row.qty : 0) - row.docketed;
                 return (
                   <li key={row.key}>
@@ -518,7 +595,12 @@ export function IntakeClient({
                           : row.docketed !== null && gap !== 0
                             ? `${row.qty} of ${row.docketed}`
                             : row.qty}
-                        {row.ticked && dated && (row.confirmed ? ' · ✓ date' : row.expiry ? ' · date?' : ' · no date')}
+                        {row.ticked && trackingOf(row) === 'batch' && (
+                          datedTotal(row) !== row.qty ? <span className="text-warning"> · check dates</span>
+                            : dates.some((d) => !d.expiry) ? ' · no date'
+                              : dates.some((d) => !d.confirmed) ? ' · date?'
+                                : dates.length > 1 ? ` · ✓ ${dates.length} dates` : ' · ✓ date'
+                        )}
                       </span>
                     </button>
                   </li>
@@ -639,7 +721,7 @@ export function IntakeClient({
         <div className="flex flex-wrap items-center gap-4">
           <button
             type="submit"
-            disabled={closing || received.length === 0 || unnamed.length > 0}
+            disabled={closing || received.length === 0 || unnamed.length > 0 || uneven.length > 0}
             className="btn btn-primary min-h-13 w-full sm:w-auto"
           >
             {closing ? 'Closing…' : `Close delivery from ${supplierName}`}
@@ -647,6 +729,8 @@ export function IntakeClient({
           <span className="text-sm text-muted">
             {unnamed.length > 0
               ? 'Give every new item a name first.'
+              : uneven.length > 0
+              ? 'Make the split dates add up to what arrived first.'
               : `${received.length} ${received.length === 1 ? 'line' : 'lines'} received`}
           </span>
         </div>
