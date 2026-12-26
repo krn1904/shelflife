@@ -309,6 +309,47 @@ async function main() {
       `got ${lines?.length} lines`);
   }
 
+  console.log('\nclosing a delivery is all or nothing:');
+  {
+    const { data: site } = await staff.from('sites').select('id').single();
+    const { data: supplier } = await admin.from('suppliers').select('id').eq('org_id', metro.id).limit(1).single();
+    const { data: product } = await admin.from('products')
+      .insert({ name: 'RLS Close Milk 2L', org_id: metro.id, tracking_mode: 'batch' }).select('id').single();
+    const { data: delivery } = await staff.from('deliveries')
+      .insert({ org_id: metro.id, site_id: site!.id, supplier_id: supplier!.id }).select('id').single();
+
+    const close = (db: Db, batchQty: number) => db.rpc('close_delivery', {
+      p_delivery_id: delivery!.id,
+      p_docket_number: 'RLS-1',
+      p_lines: [{ product_id: product!.id, qty_docketed: 6, qty_received: 6, unit_cost: 2.5 }],
+      p_batches: [{ product_id: product!.id, expiry_date: '2030-01-01', expiry_source: 'confirmed', qty: batchQty }],
+    });
+    const lineCount = async () => (await admin.from('delivery_lines')
+      .select('*', { count: 'exact', head: true }).eq('delivery_id', delivery!.id)).count;
+    const batchQtys = async () => ((await admin.from('stock_batches')
+      .select('qty_received').eq('product_id', product!.id)).data ?? []).map((b) => b.qty_received);
+
+    const { error: foreignClose } = await close(other, 6);
+    check('another organisation cannot close it', foreignClose !== null, 'close unexpectedly succeeded');
+
+    // The stock is refused (a negative count) after the lines went in: neither may stay.
+    const { error: failedClose } = await close(staff, -1);
+    check('a close that fails partway leaves no lines or stock',
+      failedClose !== null && (await lineCount()) === 0 && (await batchQtys()).length === 0,
+      failedClose?.message ?? 'close unexpectedly succeeded');
+
+    const { error: retried } = await close(staff, 6);
+    check('trying again closes it', retried === null, retried?.message ?? '');
+    const { error: closedTwice } = await close(staff, 6);
+    const qtys = await batchQtys();
+    check('closing it twice is refused and the stock is counted once',
+      closedTwice !== null && qtys.length === 1 && qtys[0] === 6, `batches ${JSON.stringify(qtys)}`);
+
+    await admin.from('stock_batches').delete().eq('product_id', product!.id);
+    await admin.from('deliveries').delete().eq('id', delivery!.id);
+    await admin.from('products').delete().eq('id', product!.id);
+  }
+
   console.log('\ndocket photos in storage (private bucket, scoped by path):');
   {
     const { data: metroSites } = await admin.from('sites').select('id, name').eq('org_id', metro.id);

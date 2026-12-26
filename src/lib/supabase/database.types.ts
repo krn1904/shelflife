@@ -1179,6 +1179,15 @@ export type Database = {
         Returns: boolean
       }
       clear_active_expiry_actions: { Args: never; Returns: number }
+      close_delivery: {
+        Args: {
+          p_batches: Json
+          p_delivery_id: string
+          p_docket_number: string | null
+          p_lines: Json
+        }
+        Returns: undefined
+      }
       correct_delivery_line: {
         Args: {
           p_batches: Json

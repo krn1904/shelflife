@@ -378,7 +378,9 @@ It starts at the docket, not a supplier list:
    docket name (a visible product with exactly that name is reused), so the next docket printing
    it links outright. Other organisations never see them; the shared catalogue (`org_id` null)
    is unchanged. Rows that turn
-   out to be one product are added into one `delivery_line`, keeping a batch per row.
+   out to be one product are added into one `delivery_line`, keeping a batch per row. The lines,
+   batches and closed status are written by the `close_delivery()` RPC in one transaction, so a
+   failed close can be retried without doubling the stock.
 
 - `expectedLines(history)` ([expected-lines.ts](../src/lib/intake/expected-lines.ts)) builds the
   pre-populated tick-list from what this supplier actually sent to this site before — so there is
