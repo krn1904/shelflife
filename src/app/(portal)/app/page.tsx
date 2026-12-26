@@ -66,7 +66,7 @@ export default async function ShiftPage() {
             title="Messages"
             hint={messageHint}
           />
-          <QuickAction href="/app/settings" title="Settings" hint="Light or dark theme" />
+          <QuickAction href="/app/settings" title="Settings" hint="Password, light or dark theme" />
         </div>
       </div>
     </div>
