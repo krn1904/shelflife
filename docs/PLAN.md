@@ -54,7 +54,8 @@ cases overwhelmingly share one expiry date. So intake works *down the docket*:
 3. **Confirm the date, don't type it. One date per line, not per box.** The expiry belongs to the
    docket line (the SKU), covering however many boxes of that SKU arrived. Coke Zero 1.5L × 2
    boxes is one line with one date; Coke Zero 2L × 2 boxes is a separate line with its own date.
-   Staff never enter a date per box.
+   Staff never enter a date per box. If one SKU arrives with different dates, a checkbox on the
+   line splits its count between them.
 
    For `batch` items the app *proposes* the expiry from the product's `default_shelf_life_days`,
    or the last date seen for that product from that supplier, so the common action is a tap to
@@ -117,7 +118,7 @@ Core tables (all with `org_id`, `created_at`, RLS enabled):
   `delivery_line_id`, `status` (`active` | `pulled` | `sold_through`).
   Normally **one batch per delivery line** — the line's single date covers all its boxes. A line
   is only split into multiple batches in the uncommon case where one SKU arrives carrying two
-  different dates; the UI keeps that off the main path.
+  different dates; the UI keeps that behind a "More than one expiry date" checkbox on the line.
 - `expiry_actions` — generated nightly: `batch_id`, `action` (`check` | `markdown` | `pull`),
   `due_date`, `state` (`open` | `done` | `dismissed`)
 - `rotation_checks` — `site_id`, `fixture`, `check_date`, `checked_by`, `state`

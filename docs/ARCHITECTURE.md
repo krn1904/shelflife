@@ -393,7 +393,11 @@ It starts at the docket, not a supplier list:
   null date so a typed date is never mistaken for one the system stood behind.
 
 One expiry per SKU line, covering every box of that SKU ⇒ normally one `stock_batch` per
-`delivery_line`.
+`delivery_line`. When staff tick **More than one expiry date**, the row holds a list of quantities
+and dates (`split`), and `intakePayload()` sends one line per date. `planDelivery()` adds them back
+into one `delivery_line` with a batch per date. Only the first carries the docket's figure, so it is
+counted once. `intakeSummary()` lists a split that does not add up to the received count as
+`uneven`, and the screen will not close the delivery until it does.
 
 The screen walks the lines **one at a time** by default, with "Show all lines" for the full
 list. Both views render the same component state; the cursor maths (clamping, "Line n of N",

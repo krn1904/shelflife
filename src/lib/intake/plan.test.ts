@@ -299,3 +299,59 @@ test('the server refuses a line that is both a product and a new item, or neithe
   assert.equal(ClosingLines.safeParse([{ ...base, product_id: 'not-a-uuid' }]).success, false);
   assert.equal(ClosingLines.safeParse([{ ...base, product_id: null, new_product: { name: 'X', tracking_mode: 'batch' } }]).success, false);
 });
+
+// ---------------------------------------------------------------------------------------
+// One line with more than one expiry date
+
+const dated = (qty: number, expiry: string | null, confirmed = true) => ({ qty, expiry, confirmed });
+const YOGHURT = '5f6c0bb4-7c1b-4b2a-9a51-2f7e3c6b8d10';
+
+test('a split line is recorded as one delivery line with a batch per date', () => {
+  const split = row({ split: [dated(4, '2026-10-10'), dated(2, '2026-10-14')] });
+  const sent = ClosingLines.parse(intakePayload([split], true));
+  const plan = planDelivery(sent.map((l) => ({ ...l, product_id: l.product_id! })), new Map([[YOGHURT, 'batch']]));
+  assert.deepEqual(plan.lines, [{ productId: YOGHURT, qtyDocketed: 6, qtyReceived: 6, unitCost: null }]);
+  assert.deepEqual(plan.batches, [
+    { productId: YOGHURT, qty: 4, expiry: '2026-10-10', confirmed: true },
+    { productId: YOGHURT, qty: 2, expiry: '2026-10-14', confirmed: true },
+  ]);
+});
+
+test('a split matches the count received, and the line is still short of the docket once', () => {
+  const split = row({ qty: 5, docketed: 6, split: [dated(4, '2026-10-10'), dated(1, '2026-10-14')] });
+  const summary = intakeSummary([split]);
+  assert.deepEqual([summary.uneven.length, summary.short.length], [0, 1]);
+  assert.deepEqual(intakePayload([split], true).map((l) => [l.qty_received, l.qty_docketed]), [[4, 6], [1, 0]]);
+  // With no docket read there is no docket figure to share out.
+  assert.deepEqual(intakePayload([split], false).map((l) => l.qty_docketed), [null, null]);
+});
+
+test('a split that adds up to more or less than arrived is uneven', () => {
+  const uneven = (split: ScreenRow['split']) => intakeSummary([row({ split })]).uneven.length;
+  assert.equal(uneven([dated(4, '2026-10-10'), dated(1, '2026-10-14')]), 1);
+  assert.equal(uneven([dated(4, '2026-10-10'), dated(3, '2026-10-14')]), 1);
+  assert.equal(uneven([dated(4, '2026-10-10'), dated(2, '2026-10-14')]), 0);
+  assert.equal(uneven(null), 0);
+});
+
+test('a split date left at 0 is ignored, and one with units but no date is flagged', () => {
+  const unused = row({ split: [dated(6, '2026-10-10'), dated(0, null, false)] });
+  assert.equal(intakePayload([unused], true).length, 1);
+  assert.equal(intakeSummary([unused]).undated.length, 0);
+  assert.equal(intakeSummary([row({ split: [dated(4, '2026-10-10'), dated(2, null, false)] })]).undated.length, 1);
+});
+
+test('a split is ignored once the line is unticked or is not dated stock', () => {
+  const split = [dated(4, '2026-10-10'), dated(1, '2026-10-14')];
+  const rows = [row({ ticked: false, split }), row({ product: { productId: YOGHURT, trackingMode: 'rotation' }, split })];
+  assert.equal(intakeSummary(rows).uneven.length, 0);
+  assert.deepEqual(intakePayload(rows, true).map((l) => [l.qty_received, l.qty_docketed, l.expiry_date]), [[0, 6, null], [6, 6, null]]);
+});
+
+test('a split line that did not arrive at all is still recorded as 0 received', () => {
+  const none = row({ qty: 0, split: [dated(0, '2026-10-10'), dated(0, null, false)] });
+  assert.deepEqual(intakePayload([none], true).map((l) => [l.qty_received, l.qty_docketed]), [[0, 6]]);
+  // Dates that still hold units, or none for a line that did arrive, do not add up.
+  assert.equal(intakeSummary([row({ qty: 0, split: [dated(4, '2026-10-10')] })]).uneven.length, 1);
+  assert.equal(intakeSummary([row({ split: [dated(0, '2026-10-10')] })]).uneven.length, 1);
+});
