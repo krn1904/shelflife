@@ -1,6 +1,7 @@
 import { subMonths } from 'date-fns';
 import { activeSite, requireRole } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
+import { fetchAllPages } from '@/lib/pagination';
 import { todayIn } from '@/lib/intake/expiry';
 import { wasteByMonth, type WasteRow } from '@/lib/analytics/aggregate';
 import { WASTE_REASON_LABEL } from '@/lib/expiry/waste-reasons';
@@ -21,16 +22,20 @@ export default async function WastePage(props: PageProps<'/manage/waste'>) {
   const asOf = todayIn(site?.timeZone ?? 'UTC');
   const since = subMonths(new Date(asOf), WINDOW_MONTHS - 1).toISOString();
 
-  const { data: events } = site
-    ? await supabase
-        .from('waste_events')
-        .select('id, wasted_at, reason, qty, value_aud, site_id, note, products(name, brand, size)')
-        .eq('site_id', site.id)
-        .gte('wasted_at', since)
-        .order('wasted_at', { ascending: false })
-    : { data: [] };
+  // Paged: PostgREST returns at most 1,000 rows, which would quietly shrink the totals.
+  const events = site
+    ? await fetchAllPages((from, to) =>
+        supabase
+          .from('waste_events')
+          .select('id, wasted_at, reason, qty, value_aud, site_id, note, products(name, brand, size)')
+          .eq('site_id', site.id)
+          .gte('wasted_at', since)
+          .order('wasted_at', { ascending: false })
+          .order('id')
+          .range(from, to))
+    : [];
 
-  const rows: WasteRow[] = (events ?? []).map((e) => ({
+  const rows: WasteRow[] = events.map((e) => ({
     wastedAt: e.wasted_at,
     reason: e.reason,
     qty: e.qty,
@@ -87,7 +92,7 @@ export default async function WastePage(props: PageProps<'/manage/waste'>) {
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {(events ?? []).slice(0, LOG_LIMIT).map((e) => (
+              {events.slice(0, LOG_LIMIT).map((e) => (
                 <tr key={e.id}>
                   <td className="px-3 py-2 whitespace-nowrap text-muted">
                     {new Date(e.wasted_at).toLocaleDateString('en-AU')}
@@ -105,7 +110,7 @@ export default async function WastePage(props: PageProps<'/manage/waste'>) {
                   </td>
                 </tr>
               ))}
-              {(events ?? []).length === 0 && (
+              {events.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-3 py-3 text-muted">
                     Nothing written off in this window.
@@ -115,9 +120,9 @@ export default async function WastePage(props: PageProps<'/manage/waste'>) {
             </tbody>
           </table>
         </div>
-        {(events ?? []).length > LOG_LIMIT && (
+        {events.length > LOG_LIMIT && (
           <p className="mt-2 text-xs text-muted">
-            Showing the most recent {LOG_LIMIT} of {(events ?? []).length}.
+            Showing the most recent {LOG_LIMIT} of {events.length}.
           </p>
         )}
       </section>
